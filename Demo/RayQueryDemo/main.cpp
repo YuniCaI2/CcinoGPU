@@ -393,7 +393,7 @@ namespace {
                 accumRID, passRID,
                 clearAccumThisFrame ? Ccino::LoadOp::Clear : Ccino::LoadOp::Load,
                 kClearBlack);
-            rg.AddVSAndFS(
+            rg.AddVSAndFS<"PBR">(
                 vs, fs,
                 Ccino::GraphicsSetting{.drawCounts = 3, .blendMode = Ccino::BlendMode::Alpha},
                 {accumView});
@@ -421,7 +421,7 @@ namespace {
             };
 
             auto presentView = rg.RTView(targetRID, passRID, Ccino::LoadOp::DontCare);
-            rg.AddVSAndFS(vs, fs, Ccino::GraphicsSetting{.drawCounts = 3}, {presentView});
+            rg.AddVSAndFS<"ACES">(vs, fs, Ccino::GraphicsSetting{.drawCounts = 3}, {presentView});
         });
 
         uint64_t frameCount = 0;

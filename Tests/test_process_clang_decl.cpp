@@ -787,15 +787,18 @@ TEST_F(ProcessClangDeclTest, GenerateUniformDataReference_BufferRefAndRecursiveS
     EXPECT_FALSE(subMetaNode->isBufferReference);
     EXPECT_FALSE(cfgNode->isBufferReference);
 
-    // 2. 验证 EmitDeclGraph 中 SubMeta 排在 buffer BufferPayload 之前，且 BufferPayload 生成为 buffer_reference
+    // 2. 验证 EmitDeclGraph 中 SubMeta 排在 BufferPayload 之前，且 BufferPayload 生成 struct 以及对应的 buffer_reference (_Ref)
     const std::string emittedDecls = generator.EmitDeclGraph();
     const size_t subMetaPos = emittedDecls.find("struct SubMeta{\n");
-    const size_t payloadPos = emittedDecls.find("layout(buffer_reference, scalar, buffer_reference_align = 4) buffer BufferPayload{ \n");
+    const size_t payloadStructPos = emittedDecls.find("struct BufferPayload{\n");
+    const size_t payloadRefPos = emittedDecls.find("layout(buffer_reference, scalar, buffer_reference_align = 4) buffer BufferPayload_Ref{ \n    BufferPayload accessorData;\n};");
     const size_t cfgPos     = emittedDecls.find("struct CapturedConfig{\n");
 
     ASSERT_NE(subMetaPos, std::string::npos) << emittedDecls;
-    ASSERT_NE(payloadPos, std::string::npos) << emittedDecls;
+    ASSERT_NE(payloadStructPos, std::string::npos) << emittedDecls;
+    ASSERT_NE(payloadRefPos, std::string::npos) << emittedDecls;
     ASSERT_NE(cfgPos, std::string::npos) << emittedDecls;
-    EXPECT_LT(subMetaPos, payloadPos);
+    EXPECT_LT(subMetaPos, payloadStructPos);
+    EXPECT_LT(payloadStructPos, payloadRefPos);
 }
 

@@ -129,7 +129,7 @@ namespace Ccino {
 
 
         //这里VS和PS VS的输入类型就是out FS的输入类型就是in, 这里规定如果传值就是说in 传引用就是out. fs的out作为renderTarget的一部分，直接写到RenderTarget中. 两者需要对齐. 处理输入的RenderTarget
-        template<typename VS, typename FS>
+        template<FixedString variantName = FixedString{kVariantDefaultName}, typename VS, typename FS>
         void AddVSAndFS(VS&& vs, FS&& fs ,const GraphicsSetting& setting, const std::vector<RenderTarget>& renderTargets, RenderTarget* depthRenderTarget = nullptr) { //RenderTarget 由 RTView 创建, 写依赖已经在 RTView 中建好
             //处理VS和PS的翻译和绑定
             auto pass = m_passes.Get(m_currentPass);
@@ -139,17 +139,23 @@ namespace Ccino {
             pass->renderTargets = renderTargets;
             if (depthRenderTarget) {
                 pass->depthRenderTarget = *depthRenderTarget;
+            } else {
+                pass->depthRenderTarget.reset();
             }
 
+            const std::string shaderKey = MakeVariantShaderKey(pass->passName, variantName.View());
+            pass->currentVariantName = shaderKey;
+
             //此处直接短路即可
-            if (m_context != nullptr && ShaderIRRegistry::Instance().Contains(pass->passName)) {
-                auto& shaderIR = ShaderIRRegistry::Instance()[pass->passName];
-                if (pass->m_pipleineRID == RID::Invalid()) {
-                    pass->m_pipleineRID = m_context->CreateGraphicsShaderObject(pass->passName, reinterpret_cast<char*>(shaderIR.vs.data()), shaderIR.vs.size(),
+            if (m_context != nullptr && ShaderIRRegistry::Instance().Contains(shaderKey)) {
+                auto& shaderIR = ShaderIRRegistry::Instance()[shaderKey];
+                auto& variant = pass->variants[shaderKey];
+                if (variant.pipelineRID == RID::Invalid()) {
+                    variant.pipelineRID = m_context->CreateGraphicsShaderObject(shaderKey, reinterpret_cast<char*>(shaderIR.vs.data()), shaderIR.vs.size(),
                     reinterpret_cast<char*>(shaderIR.fs.data()), shaderIR.fs.size());
                 }
-                if (pass->m_descriptorSlotRID == RID::Invalid()) {
-                    pass->m_descriptorSlotRID = m_context->CreateDescriptorSlotBinding(shaderIR.descriptorSlotLayout);
+                if (variant.descriptorSlotRID == RID::Invalid()) {
+                    variant.descriptorSlotRID = m_context->CreateDescriptorSlotBinding(shaderIR.descriptorSlotLayout);
                 }
             }
 
@@ -168,7 +174,7 @@ namespace Ccino {
             pass->passType = RGPassTypeFlagBits::Custom;
         }
 
-        template<ThreadGroupSize threadGroupSize, typename CS> //ThreadGraphSize一定要作为编译器的,这样可以被ClangAST看到
+        template<ThreadGroupSize threadGroupSize, FixedString variantName = FixedString{kVariantDefaultName}, typename CS> //ThreadGraphSize一定要作为编译器的,这样可以被ClangAST看到
         requires std::invocable<CS>
         void AddCS(CS&& cs, const WorkGroupSize& workGroupSize) {
             //这里的CS是一个Dummy，需要在编译时将其翻译成Pipeline 对象和ShaderModule
@@ -180,15 +186,19 @@ namespace Ccino {
             pass->workGroupSize = workGroupSize; //记录录制Info
             //这里动态的生产管线和shaderIR的绑定
 
+            const std::string shaderKey = MakeVariantShaderKey(pass->passName, variantName.View());
+            pass->currentVariantName = shaderKey;
+
             //不太对，因为每帧都会调用这个代码，所以这里有两个选择： 1. 统一注册 2. 短路
             //此处直接短路即可
-            if (m_context != nullptr && ShaderIRRegistry::Instance().Contains(pass->passName)) {
-                auto& shaderIR = ShaderIRRegistry::Instance()[pass->passName];
-                if (pass->m_pipleineRID == RID::Invalid()) {
-                    pass->m_pipleineRID = m_context->CreateComputePipeline(pass->passName, reinterpret_cast<char*>(shaderIR.cs.data()), shaderIR.cs.size());
+            if (m_context != nullptr && ShaderIRRegistry::Instance().Contains(shaderKey)) {
+                auto& shaderIR = ShaderIRRegistry::Instance()[shaderKey];
+                auto& variant = pass->variants[shaderKey];
+                if (variant.pipelineRID == RID::Invalid()) {
+                    variant.pipelineRID = m_context->CreateComputePipeline(shaderKey, reinterpret_cast<char*>(shaderIR.cs.data()), shaderIR.cs.size());
                 }
-                if (pass->m_descriptorSlotRID == RID::Invalid()) {
-                    pass->m_descriptorSlotRID = m_context->CreateDescriptorSlotBinding(shaderIR.descriptorSlotLayout);
+                if (variant.descriptorSlotRID == RID::Invalid()) {
+                    variant.descriptorSlotRID = m_context->CreateDescriptorSlotBinding(shaderIR.descriptorSlotLayout);
                 }
             }
 

@@ -43,6 +43,13 @@ namespace Ccino {
     };
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShaderUniformDataBinding, name, offset, uniformDataType)
 
+    struct ShaderVariant {
+        std::string code;
+        uint32_t size = 0;
+        std::string spvPath;
+    };
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShaderVariant, code, size, spvPath)
+
     struct ShaderIR {
         std::string passName;
         PassType passType;
@@ -59,16 +66,23 @@ namespace Ccino {
         std::string cs;
         std::string vs;
         std::string fs;
+
         uint32_t csSize = 0;
         uint32_t vsSize = 0;
         uint32_t fsSize = 0;
+
         std::string csSpvPath;//直接编译成SPV后续不用再运行期编译
         std::string vsSpvPath;
         std::string fsSpvPath;
+
+        std::unordered_map<std::string, ShaderVariant> variantCS;
+        std::unordered_map<std::string, ShaderVariant> variantVS;
+        std::unordered_map<std::string, ShaderVariant> variantFS;
     };
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShaderIR,
         passName, passType, descriptorSlotLayout, csUniformDataBindings, vsUniformDataBindings, fsUniformDataBindings,
-        cs, vs, fs, csSize, vsSize, fsSize, csSpvPath, vsSpvPath, fsSpvPath)
+        cs, vs, fs, csSize, vsSize, fsSize, csSpvPath, vsSpvPath, fsSpvPath,
+        variantCS, variantVS, variantFS)
 
     //这里统一丢到HugeHeader中，并且只需要处理下其中的类型
     struct ShaderFunction {

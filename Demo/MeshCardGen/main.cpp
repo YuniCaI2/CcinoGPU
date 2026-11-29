@@ -214,7 +214,7 @@ namespace {
 
             auto rt = rg.RTView(colorRID, pass, Ccino::LoadOp::Clear, kBgColor);
             auto dt = rg.RTView(depthRID, pass, Ccino::LoadOp::Clear, Ccino::ClearDepthStencil{1.0f, 0});
-            rg.AddVSAndFS(vs, fs, Ccino::GraphicsSetting{
+            rg.AddVSAndFS<"Sphere">(vs, fs, Ccino::GraphicsSetting{
                 .drawCounts = viewOpts.showSphere ? sphereIndexCount : 0u,
                 .cullMode = Ccino::CullMode::Back,
                 .depthTestEnable = true,
@@ -294,7 +294,7 @@ namespace {
 
             auto rt = rg.RTView(colorRID, pass, Ccino::LoadOp::Load);
             auto dt = rg.RTView(depthRID, pass, Ccino::LoadOp::Load);
-            rg.AddVSAndFS(vs, fs, Ccino::GraphicsSetting{
+            rg.AddVSAndFS<"Surfel">(vs, fs, Ccino::GraphicsSetting{
                 .drawCounts = totalSurfels * 6u,
                 .cullMode = Ccino::CullMode::None,
                 .depthTestEnable = true,
@@ -366,7 +366,7 @@ namespace {
 
             auto rt = rg.RTView(colorRID, pass, Ccino::LoadOp::Load);
             auto dt = rg.RTView(depthRID, pass, Ccino::LoadOp::Load);
-            rg.AddVSAndFS(vs, fs, Ccino::GraphicsSetting{
+            rg.AddVSAndFS<"Fill">(vs, fs, Ccino::GraphicsSetting{
                 .drawCounts = topK * 36u,
                 .cullMode = Ccino::CullMode::None,
                 .depthTestEnable = true,
@@ -447,7 +447,7 @@ namespace {
 
             auto rt = rg.RTView(colorRID, pass, Ccino::LoadOp::Load);
             auto dt = rg.RTView(depthRID, pass, Ccino::LoadOp::Load);
-            rg.AddVSAndFS(vs, fs, Ccino::GraphicsSetting{
+            rg.AddVSAndFS<"Wire">(vs, fs, Ccino::GraphicsSetting{
                 .drawCounts = topK * 28u,
                 .topology = Ccino::PrimitiveTopology::LineList,
                 .depthTestEnable = true,

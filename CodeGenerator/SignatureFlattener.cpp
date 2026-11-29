@@ -169,11 +169,11 @@ namespace Ccino {
                 case clang::BuiltinType::Void:      return {"void", std::move(dimensions)};
                 case clang::BuiltinType::Bool:      return {"bool", std::move(dimensions)};
                 case clang::BuiltinType::Short:
-                case clang::BuiltinType::Int:
-                case clang::BuiltinType::Long:      return {"int", std::move(dimensions)};
+                case clang::BuiltinType::Int:       return {"int", std::move(dimensions)};
+                case clang::BuiltinType::Long:      return {sizeof(long) == 8 ? "int64_t" : "int", std::move(dimensions)};
                 case clang::BuiltinType::UShort:
-                case clang::BuiltinType::UInt:
-                case clang::BuiltinType::ULong:     return {"uint", std::move(dimensions)};
+                case clang::BuiltinType::UInt:      return {"uint", std::move(dimensions)};
+                case clang::BuiltinType::ULong:     return {sizeof(unsigned long) == 8 ? "uint64_t" : "uint", std::move(dimensions)};
                 case clang::BuiltinType::LongLong:  return {"int64_t", std::move(dimensions)};
                 case clang::BuiltinType::ULongLong: return {"uint64_t", std::move(dimensions)};
                 case clang::BuiltinType::Float:     return {"float", std::move(dimensions)};

@@ -69,7 +69,7 @@ namespace Ccino {
                 case clang::BuiltinType::Bool: return UniformDataType::Bool;
                 case clang::BuiltinType::Int: return UniformDataType::Int;
                 case clang::BuiltinType::UInt: return UniformDataType::UInt;
-                case clang::BuiltinType::ULong: return UniformDataType::UInt;  // Windows 上unsigned long 是32位
+                case clang::BuiltinType::ULong: return sizeof(unsigned long) == 8 ? UniformDataType::UInt64 : UniformDataType::UInt;  // LP64(Linux) 64位 / LLP64(Windows) 32位
                 case clang::BuiltinType::ULongLong: return UniformDataType::UInt64;  // uint64_t 只是普通整数参数, Buffer 语义来自下面的Accessor
                 case clang::BuiltinType::Float: return UniformDataType::Float;
                 case clang::BuiltinType::Double: return UniformDataType::Double;

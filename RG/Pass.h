@@ -171,12 +171,15 @@ namespace Ccino {
         return binding;
     }
 
+    struct RGPassVariant {
+        RID pipelineRID = RID::Invalid();
+        RID descriptorSlotRID = RID::Invalid();
+    };
+
     struct RGPass {
         //具体执行，这里和普通的RGPass不同的是这里直接消费IR从固定地址.Ccino/RG/{PassName}_IR.json
         std::string passName;
         RGPassTypeFlagBits passType = RGPassTypeFlagBits::Compute;
-        RID m_pipleineRID = RID::Invalid();
-        RID m_descriptorSlotRID = RID::Invalid();
         // void* lambdaPtr = nullptr; //不使用这个是因为临时的lambda可能会出现悬空
         //Compute
         std::vector<char> lambda; //这里直接实现拷贝 这里指CS的Lambda
@@ -195,7 +198,7 @@ namespace Ccino {
         std::optional<RenderTarget> depthRenderTarget; //这里区别上述的颜色
 
         //这里增加变体， 变体使用hash map 实现，并且记录当前的变体的名字来实现变体定位
-        std::unordered_map<std::string, RID> variants;
+        std::unordered_map<std::string, RGPassVariant> variants;
         std::string currentVariantName = {};
     };
 }

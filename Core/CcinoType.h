@@ -6,6 +6,7 @@
 #include <utility>
 #include <array>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -579,7 +580,7 @@ namespace Ccino {
     // 9. 原子操作 (Atomic Memory Functions)
     // 宿主侧是普通读改写, 只让着色器源码能通过 C++ 编译; 生成时换成 GLSL atomicAdd, 并返回加之前的值
     template <typename T>
-    constexpr T AtomicAdd(T& mem, T data) {
+    constexpr T AtomicAdd(T& mem, std::type_identity_t<T> data) {
         T previous = mem;
         mem += data;
         return previous;

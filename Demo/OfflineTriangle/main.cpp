@@ -120,7 +120,7 @@ namespace {
             };
 
             auto renderTarget = rg.RTView(targetRID, passRID, Ccino::LoadOp::Clear, kClearColor);
-            rg.AddVSAndFS(vs, fs, Ccino::GraphicsSetting{.drawCounts = 3}, {renderTarget});
+            rg.AddVSAndFS<"Triangle">(vs, fs, Ccino::GraphicsSetting{.drawCounts = 3}, {renderTarget});
         });
 
         if (!ctx.Run("OfflineTriangle")) {

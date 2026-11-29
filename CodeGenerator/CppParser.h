@@ -5,8 +5,10 @@
 #include <vector>
 #include "ShaderStruct/ShaderIR.h"
 
+
 namespace Ccino
 {
+    struct ThreadGroupSize;
     class CppParser
     {
     public:
@@ -15,6 +17,12 @@ namespace Ccino
 
         // 内部 AST 处理函数（在 MatchFinder::MatchCallback::run 内部调用，此时 AST 存活）：
         static ShaderIR ProcessComputeShader(const clang::LambdaExpr* lambda, clang::ASTContext& context, const std::string& passName, ThreadGroupSize threadGroupSize);
+        static ShaderIR ProcessComputeShaderVariants(const std::vector<clang::LambdaExpr*>& lambdas, clang::ASTContext& context, const std::string& passName, ThreadGroupSize threadGroupSize);
         static ShaderIR ProcessGraphicsShader(const clang::LambdaExpr* vsLambda, const clang::LambdaExpr* fsLambda, clang::ASTContext& context, const std::string& passName);
+        static ShaderIR ProcessGraphicsShaderVariants(const std::vector<clang::LambdaExpr*>& vsLambda, const clang::LambdaExpr* fsLambda, clang::ASTContext& context, const std::string& passName);
+    private:
+        static std::string GenerateCommonHeader();
+        static std::string GenerateComputeShaderHeader(Ccino::ThreadGroupSize size);
+
     };
 }

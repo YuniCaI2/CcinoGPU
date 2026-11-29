@@ -638,7 +638,7 @@ TEST(ProcessClangExprTest, StructMemberCallsAndImplicitExplicitSelfAccess) {
     const auto callerResult = RunProcessClangExprOnCode(code, "TestEntry");
     ASSERT_EQ(callerResult.ExprTexts.size(), 3u);
     EXPECT_EQ(callerResult.ExprTexts[0], "Physics_RigidBody_Step_float(body, dt)");
-    EXPECT_EQ(callerResult.ExprTexts[1], "Physics_RigidBody_AddImpulse_vec3(bodies[0], vec3(1, 2, 3))");
+    EXPECT_EQ(callerResult.ExprTexts[1], "Physics_RigidBody_AddImpulse_vec3(bodies[0].accessorData, vec3(1, 2, 3))");
     EXPECT_EQ(
         callerResult.ExprTexts[2],
         "(energy = ((Physics_RigidBody_KineticEnergy_const(body) + Physics_RigidBody_Eval_int(body, 1)) + "
@@ -813,8 +813,8 @@ TEST(ProcessClangExprTest, LambdaCapturesToUniformDataAndBuiltinVars) {
     ASSERT_EQ(collector.ExprTexts.size(), 1u);
     EXPECT_EQ(
         collector.ExprTexts[0],
-        "(pc.uniformData.particles[idx].pos = "
-        "(pc.uniformData.particles[idx].pos + (pc.uniformData.gravity * (pc.uniformData.dt * pc.uniformData.scale))))");
+        "(pc.uniformData.particles[idx].accessorData.pos = "
+        "(pc.uniformData.particles[idx].accessorData.pos + (pc.uniformData.gravity * (pc.uniformData.dt * pc.uniformData.scale))))");
 }
 
 TEST(ProcessClangExprTest, UnsupportedNestedLambdaReturnsNull) {

@@ -66,4 +66,11 @@ namespace Ccino {
             return std::string(data, N - 1);
         }
     };
+
+    inline std::string MakeVariantShaderKey(const std::string& passName, std::string_view variantName) {
+        if (variantName.empty() || variantName == kVariantDefaultName) {
+            return passName;
+        }
+        return passName + "_" + std::string(variantName);
+    }
 }

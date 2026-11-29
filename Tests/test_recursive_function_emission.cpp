@@ -296,12 +296,15 @@ TEST_F(RecursiveFunctionEmissionTest, NestedStructInBufferElementIsEmitted) {
     ASSERT_NE(ir, nullptr);
     const size_t leaf = ir->cs.find("struct TreeLeaf{");
     const size_t mid = ir->cs.find("struct TreeMid{");
-    const size_t elem = ir->cs.find("buffer NestedElem{");
+    const size_t elem = ir->cs.find("struct NestedElem{");
+    const size_t elemRef = ir->cs.find("buffer NestedElem_Ref{");
     ASSERT_NE(leaf, std::string::npos) << ir->cs;
     ASSERT_NE(mid, std::string::npos) << ir->cs;
     ASSERT_NE(elem, std::string::npos) << ir->cs;
+    ASSERT_NE(elemRef, std::string::npos) << ir->cs;
     EXPECT_LT(leaf, mid);
     EXPECT_LT(mid, elem);
+    EXPECT_LT(elem, elemRef);
     ExpectCompiles(*ir);
 }
 

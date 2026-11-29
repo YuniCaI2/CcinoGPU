@@ -279,7 +279,7 @@ void XPBDSystem::AddPredict(Ccino::RGBuilder& rgBuilder, const Ccino::FrameConte
             int reset = m_pendingReset ? 1 : 0;
             m_pendingReset = false;
 
-            rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}>([particles, count, dt, resetHeight, reset]() {
+            rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Euler">([particles, count, dt, resetHeight, reset]() {
                 uint32_t id = Ccino::ComputeGlobalID.x;
                 if (id >= count) {
                     return;
@@ -322,7 +322,7 @@ void XPBDSystem::AddVolumeConstraint(Ccino::RGBuilder& rgBuilder, const Ccino::F
                 float b = beta * dt * dt;
                 float gamma = a * b / dt;
 
-                rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}>([particles, vc, offset, count, a, gamma, reset]() {
+                rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Solve">([particles, vc, offset, count, a, gamma, reset]() {
                     uint32_t gid = Ccino::ComputeGlobalID.x;
                     if (gid >= count) {
                         return;
@@ -378,7 +378,7 @@ void XPBDSystem::AddTerraConstraint(Ccino::RGBuilder& rgBuilder, const Ccino::Fr
             auto particles = rg.ReadWrite<Particle>(particleRID, pass);
             float groundY = kGroundY;
 
-            rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}>([particles, count, groundY]() {
+            rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Ground">([particles, count, groundY]() {
                 uint32_t id = Ccino::ComputeGlobalID.x;
                 if (id >= count) {
                     return;
@@ -409,7 +409,7 @@ void XPBDSystem::AddBounceConstraint(Ccino::RGBuilder& rgBuilder, const Ccino::F
                 float b = beta * dt * dt;
                 float gamma = a * b / dt;
 
-                rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}>([particles, bc, offset, count, a, gamma, reset]() {
+                rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Solve">([particles, bc, offset, count, a, gamma, reset]() {
                     uint32_t gid = Ccino::ComputeGlobalID.x;
                     if (gid >= count) {
                         return;
@@ -457,7 +457,7 @@ void XPBDSystem::AddUpdateVelocity(Ccino::RGBuilder& rgBuilder, const Ccino::Fra
             float dt = frame.dt > 0.0f ? frame.dt : (1.0f / 60.0f);
             float groundY = kGroundY;
 
-            rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}>([particles, count, dt, groundY]() {
+            rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Damp">([particles, count, dt, groundY]() {
                 uint32_t id = Ccino::ComputeGlobalID.x;
                 if (id >= count) {
                     return;

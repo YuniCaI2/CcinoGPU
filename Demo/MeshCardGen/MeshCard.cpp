@@ -231,7 +231,7 @@ namespace MeshCardGen {
             uint32_t maxTotalSurfels = kMaxTotalSurfels;
             uint32_t invalidCluster  = kInvalidClusterId;
 
-            rg.AddCS<Ccino::ThreadGroupSize{8, 8, 1}>([=]() {
+            rg.AddCS<Ccino::ThreadGroupSize{8, 8, 1}, "Voxelize">([=]() {
                 uint32_t coordX = Ccino::ComputeGlobalID.x;
                 uint32_t coordY = Ccino::ComputeGlobalID.y;
                 uint32_t dir    = Ccino::ComputeGlobalID.z;
@@ -421,7 +421,7 @@ namespace MeshCardGen {
             uint32_t maxTotalCards   = kMaxTotalCards;
             uint32_t invalidCluster  = kInvalidClusterId;
 
-            rg.AddCS<Ccino::ThreadGroupSize{6, 1, 1}>([=]() {
+            rg.AddCS<Ccino::ThreadGroupSize{6, 1, 1}, "Cluster">([=]() {
                 uint32_t dir = Ccino::ComputeGlobalID.x;
                 if (dir >= 6u) {
                     return;
@@ -569,7 +569,7 @@ namespace MeshCardGen {
             uint32_t maxTotalCards   = kMaxTotalCards;
             uint32_t invalidCluster  = kInvalidClusterId;
 
-            rg.AddCS<Ccino::ThreadGroupSize{1, 1, 1}>([=]() {
+            rg.AddCS<Ccino::ThreadGroupSize{1, 1, 1}, "TopK">([=]() {
                 uint32_t totalCards   = Ccino::Min(counters[7].value, maxTotalCards);
                 uint32_t totalSurfels = Ccino::Min(counters[6].value, maxTotalSurfels);
                 uint32_t maxCards     = params[0].maxMeshCards;

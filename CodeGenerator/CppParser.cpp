@@ -33,6 +33,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -41,7 +42,7 @@ namespace {
         if (!passMethod) return {};
         std::string result = "";
         const auto* args = passMethod->getTemplateSpecializationArgs();
-        if (!args || args->size() == 0) return {};
+        if (!args || index >= args->size()) return {};
         const clang::TemplateArgument& arg0 = args->get(index);
 
         const clang::APValue* structValPtr = Ccino::ASTGenerator::ExtractStructuralAPValue(arg0);
@@ -87,10 +88,17 @@ namespace {
             }
 
             std::string passName = ExtractPassName(addPassMethod);
+            std::string variantName = ExtractMethodDeclFixString(addCSMethod, 1);
+            std::string shaderKey = Ccino::MakeVariantShaderKey(passName, variantName);
+            if (!seenShaderKeys.insert(shaderKey).second) {
+                llvm::errs() << "Warning: duplicate compute shader variant key '" << shaderKey << "'\n";
+            }
+
             Ccino::ThreadGroupSize threadGroupSize = ExtractGroupSize(addCSMethod);
             // 趁 ASTContext 存活，直接生成 ShaderIR
             shaderIRs.push_back(Ccino::CppParser::ProcessComputeShader(
-                csLambda, *result.Context, passName, threadGroupSize));
+                csLambda, *result.Context, shaderKey, threadGroupSize));
+
         }
 
         Ccino::ThreadGroupSize ExtractGroupSize(const clang::CXXMethodDecl* passMethod) { //成员函数声明
@@ -117,6 +125,7 @@ namespace {
         }
 
         std::vector<Ccino::ShaderIR> shaderIRs;
+        std::unordered_set<std::string> seenShaderKeys;
     };
 
     class GraphicsPassShaderCollector : public clang::ast_matchers::MatchFinder::MatchCallback {
@@ -140,11 +149,17 @@ namespace {
             }
 
             std::string passName = ExtractPassName(addPassMethod);
+            std::string variantName = ExtractMethodDeclFixString(addVSAndFSMethod, 0);
+            std::string shaderKey = Ccino::MakeVariantShaderKey(passName, variantName);
+            if (!seenShaderKeys.insert(shaderKey).second) {
+                llvm::errs() << "Warning: duplicate graphics shader variant key '" << shaderKey << "'\n";
+            }
             shaderIRs.push_back(Ccino::CppParser::ProcessGraphicsShader(
-                vsLambda, fsLambda, *result.Context, passName));
+                vsLambda, fsLambda, *result.Context, shaderKey));
         }
 
         std::vector<Ccino::ShaderIR> shaderIRs;
+        std::unordered_set<std::string> seenShaderKeys;
     };
 
     class LambdaInnerCollector : public clang::RecursiveASTVisitor<LambdaInnerCollector> {
@@ -526,4 +541,12 @@ namespace Ccino
 
         return shaderIR;
     }
+
+    ShaderIR CppParser::ProcessComputeShaderVariants(const std::vector<clang::LambdaExpr*>& lambdas, clang::ASTContext& context, const std::string& passName, ThreadGroupSize threadGroupSize) {
+        return {};
+    }
+    ShaderIR CppParser::ProcessGraphicsShaderVariants(const std::vector<clang::LambdaExpr*>& vsLambda, const clang::LambdaExpr* fsLambda, clang::ASTContext& context, const std::string& passName) {
+        return {};
+    }
+
 }  // namespace Ccino

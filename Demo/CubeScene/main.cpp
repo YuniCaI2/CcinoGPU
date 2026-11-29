@@ -174,7 +174,7 @@ int RunDemo() {
 
         auto renderTarget = rg.RTView(targetRID, pass, Ccino::LoadOp::Clear, kClearColor);
         auto depthRT = rg.RTView(depthRID, pass, Ccino::LoadOp::Clear, Ccino::ClearDepthStencil{1.0f, 0});
-        rg.AddVSAndFS(vs, fs, Ccino::GraphicsSetting{
+        rg.AddVSAndFS<"Checker">(vs, fs, Ccino::GraphicsSetting{
             .drawCounts = 3,
             .depthTestEnable = true,
             .depthWriteEnable = true,
@@ -197,7 +197,7 @@ int RunDemo() {
             color = Ccino::Vec4(Ccino::Vec3(0.75f) * light, 1.0f);
         };
 
-        rg.AddVSAndFS(vs, fs, graphicsSetting, {renderTarget}, &depthRT);
+        rg.AddVSAndFS<"Lit">(vs, fs, graphicsSetting, {renderTarget}, &depthRT);
     });
 
     builder->LoopRun(targetRID);

@@ -743,7 +743,7 @@ TEST(ProcessClangStmtTest, ComprehensiveShaderKernelAndStructMethodBody) {
         "while ((acc > 10)) {\n"
         "(acc -= 3);\n"
         "}\n"
-        "Physics_Body_Integrate_float_int(bodies[0], 0.25, 4);\n"
+        "Physics_Body_Integrate_float_int(bodies[0].accessorData, 0.25, 4);\n"
         "barrier();\n"
         "return clamp(acc,0,255);\n";
     EXPECT_EQ(entryResult.BodyGlsl, expectedEntryBody);

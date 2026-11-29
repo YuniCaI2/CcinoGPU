@@ -281,7 +281,7 @@ namespace {
             Ccino::Vec3 viewDir = state.viewDir;
             int count = static_cast<int>(kParticleCount);
 
-            rg.AddCS<Ccino::ThreadGroupSize{kThreadGroupSize, 1, 1}>(
+            rg.AddCS<Ccino::ThreadGroupSize{kThreadGroupSize, 1, 1}, "Simulate">(
                 [particles, dt, time, modeFrom, modeTo, morph, reset, hole, shock, viewDir, count]() {
                     uint32_t id = Ccino::ComputeGlobalID.x;
                     float fid = float(id);
@@ -376,7 +376,7 @@ namespace {
 
             auto target = rg.RTView(hdrRID, passRID, state.hdrReady ? Ccino::LoadOp::Load : Ccino::LoadOp::Clear, kBlack);
             state.hdrReady = true;
-            rg.AddVSAndFS(vs, fs, Ccino::GraphicsSetting{.drawCounts = 3, .blendMode = Ccino::BlendMode::Alpha}, {target});
+            rg.AddVSAndFS<"Fade">(vs, fs, Ccino::GraphicsSetting{.drawCounts = 3, .blendMode = Ccino::BlendMode::Alpha}, {target});
         }).AddPass<"ParticleDrawPass">([&](Ccino::RGBuilder& rg, RID& passRID) {
             auto particles = rg.Read<Particle>(particleRID, passRID);
             Ccino::Mat4 viewProj = state.viewProj;
@@ -433,7 +433,7 @@ namespace {
             };
 
             auto target = rg.RTView(hdrRID, passRID, Ccino::LoadOp::Load);
-            rg.AddVSAndFS(vs, fs,
+            rg.AddVSAndFS<"Additive">(vs, fs,
                           Ccino::GraphicsSetting{.drawCounts = kParticleCount * 6, .blendMode = Ccino::BlendMode::Additive},
                           {target});
         }).AddPass<"ParticleCompositePass">([&](Ccino::RGBuilder& rg, RID& passRID) {
@@ -481,7 +481,7 @@ namespace {
             };
 
             auto target = rg.RTView(presentRID, passRID, Ccino::LoadOp::DontCare);
-            rg.AddVSAndFS(vs, fs, Ccino::GraphicsSetting{.drawCounts = 3}, {target});
+            rg.AddVSAndFS<"ACES">(vs, fs, Ccino::GraphicsSetting{.drawCounts = 3}, {target});
         });
 
         std::cout << "ParticleGalaxy: " << kParticleCount << " particles\n"

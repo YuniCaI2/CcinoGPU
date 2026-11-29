@@ -717,9 +717,18 @@ namespace Ccino {
 
             for (auto& passRID : m_timeline[i]) {
                 auto pass = m_passes.Get(passRID);
+                if (pass->passType == RGPassTypeFlagBits::Custom) {
+                    continue;
+                }
+                const std::string& shaderKey = pass->currentVariantName.empty() ? pass->passName : pass->currentVariantName;
+                if (!ShaderIRRegistry::Instance().Contains(shaderKey) || !pass->variants.contains(shaderKey)) {
+                    std::cerr << "RGBuilder: shader variant '" << shaderKey << "' is not found, pass skipped\n";
+                    continue;
+                }
                 //资源映射
-                auto& shaderIR = ShaderIRRegistry::Instance()[pass->passName];
-                auto descriptorSlot = m_context->GetDescriptorSlotBinding(pass->m_descriptorSlotRID);
+                auto& shaderIR = ShaderIRRegistry::Instance()[shaderKey];
+                auto& variant = pass->variants.at(shaderKey);
+                auto descriptorSlot = m_context->GetDescriptorSlotBinding(variant.descriptorSlotRID);
 
                 //偏移映射: 按 ShaderIR 记录的偏移, 从 Lambda 闭包里取出捕获的资源和常量
                 auto bindUniforms = [&](const std::vector<ShaderUniformDataBinding>& bindings, std::vector<char>& lambdaData) {
@@ -799,7 +808,7 @@ namespace Ccino {
                     const VkExtent2D extent = m_context->BeginRendering(commandBuffer, renderDesc);
                     RHI::ShaderObjectBindingSetting bindingSetting = ToShaderObjectBindingSetting(pass->graphicsSetting);
                     bindingSetting.extent = extent;
-                    auto shaderObject = m_context->GetGraphicsShaderObject(pass->m_pipleineRID);
+                    auto shaderObject = m_context->GetGraphicsShaderObject(variant.pipelineRID);
                     shaderObject->Bind(commandBuffer, bindingSetting);
                     descriptorSlot->Push(commandBuffer);
                     //TODO:更加灵活的派发，可以将这些配置放到Setting
@@ -807,7 +816,7 @@ namespace Ccino {
                     m_context->EndRendering(commandBuffer);
                 } else if (pass->passType == RGPassTypeFlagBits::Compute) {
                     bindUniforms(shaderIR.csUniformDataBindings, pass->lambda);
-                    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_context->GetComputePipeline(pass->m_pipleineRID));
+                    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_context->GetComputePipeline(variant.pipelineRID));
                     descriptorSlot->Push(commandBuffer);
                     vkCmdDispatch(commandBuffer, pass->workGroupSize.x, pass->workGroupSize.y, pass->workGroupSize.z);
                 }
@@ -858,16 +867,22 @@ namespace Ccino {
         m_loopHooks = {};
         m_passes.ForEach([this](RGPass& pass){
             pass.lambda.clear();
+            pass.vsLambda.clear();
+            pass.fsLambda.clear();
+            pass.currentVariantName.clear();
             if (m_context != nullptr) {
-                if (pass.m_pipleineRID != RID::Invalid()) {
-                    m_context->DeleteResource(pass.m_pipleineRID);
-                    pass.m_pipleineRID = RID::Invalid();
-                }
-                if (pass.m_descriptorSlotRID != RID::Invalid()) {
-                    m_context->DeleteResource(pass.m_descriptorSlotRID);
-                    pass.m_descriptorSlotRID = RID::Invalid();
+                for (auto& [_, variant] : pass.variants) {
+                    if (variant.pipelineRID != RID::Invalid()) {
+                        m_context->DeleteResource(variant.pipelineRID);
+                        variant.pipelineRID = RID::Invalid();
+                    }
+                    if (variant.descriptorSlotRID != RID::Invalid()) {
+                        m_context->DeleteResource(variant.descriptorSlotRID);
+                        variant.descriptorSlotRID = RID::Invalid();
+                    }
                 }
             }
+            pass.variants.clear();
         });
     }
 
