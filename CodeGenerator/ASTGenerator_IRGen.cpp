@@ -1,11 +1,9 @@
 #include "CodeGenerator/ASTGenerator.h"
 #include "CodeGenerator/SignatureFlattener.h"
-#include "GLSLAST.h"
 #include "RG/AccessorEnums.h"
+#include "ShaderStruct/UniformData.h"
 #include <clang/AST/APValue.h>
 #include <clang/AST/RecordLayout.h>
-#include <memory>
-#include <utility>
 
 namespace Ccino {
     DescriptorSlotLayout ASTGenerator::GetDescriptorSlotLayout(const clang::LambdaExpr* lambdaExpr, clang::ASTContext& context) {
@@ -21,9 +19,10 @@ namespace Ccino {
                     varName = capture->getCapturedVar()->getNameAsString();
                 }
             }
-            UniformDataType uniformDataType =
-                GetUniformDataType(field->getType());  // QualType转换为uniformData对应的类型
-            descriptorSlotLayout.emplace_back(varName, uniformDataType);
+            const clang::QualType elemType = SignatureFlattener::UnWrapperFixArray(field->getType());
+            const uint32_t elemCount = SignatureFlattener::GetArrayElementCount(field->getType());
+            const UniformDataType uniformDataType = GetUniformDataType(elemType);
+            descriptorSlotLayout.emplace_back(varName, uniformDataType, elemCount);
             fieldIndex++;
         }
         return descriptorSlotLayout;
@@ -45,10 +44,16 @@ namespace Ccino {
                     varName = capture->getCapturedVar()->getNameAsString();
                 }
             }
-            uint32_t offset = static_cast<uint32_t>(lambdaClassLayout.getFieldOffset(fieldIndex) / 8);
-            UniformDataType uniformDataType =
-                GetUniformDataType(field->getType());  // QualType转换为uniformData对应的类型
-            uniformDataBindings.push_back(ShaderUniformDataBinding {varName, offset, uniformDataType});
+            const uint32_t offset = static_cast<uint32_t>(lambdaClassLayout.getFieldOffset(fieldIndex) / 8);
+            const clang::QualType elemType = SignatureFlattener::UnWrapperFixArray(field->getType());
+            const uint32_t elemCount = SignatureFlattener::GetArrayElementCount(field->getType());
+            const uint32_t elemStride = static_cast<uint32_t>(context.getTypeSizeInChars(elemType).getQuantity());
+            const UniformDataType uniformDataType = GetUniformDataType(elemType);
+
+            uniformDataBindings.push_back(ShaderUniformDataBinding{
+                varName, offset, uniformDataType, elemCount, elemStride
+            });
+
             fieldIndex++;
         }
 

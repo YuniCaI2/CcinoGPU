@@ -148,11 +148,12 @@ namespace Ccino {
     struct UniformData {
         std::string name;
         UniformDataType dataType;
+        uint32_t dimension = 1;
 
         bool operator==(const UniformData&) const = default;
     };
 
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UniformData, name, dataType)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UniformData, name, dataType, dimension)
 
     //字段顺序就是UniformBuffer 中成员的顺序, 对应Shader 里 UniformData 结构体(scalar) 的成员声明顺序
     using DescriptorSlotLayout = std::vector<UniformData>;
@@ -160,10 +161,11 @@ namespace Ccino {
     struct UniformOffset {
         uint32_t offset;
         UniformDataType uniformDataType;
+        uint32_t dimension = 1;
 
         bool operator==(const UniformOffset&) const = default;
     };
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UniformOffset, offset, uniformDataType)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(UniformOffset, offset, uniformDataType, dimension)
 
     constexpr UniformTypeInfo GetUniformTypeInfo(UniformDataType type) {
         switch (type) {

@@ -23,6 +23,9 @@ namespace Ccino {
     public:
         // 展平任意具名声明：Namespace_OuterStruct_InnerStruct_Name
         static std::string Flatten(const clang::NamedDecl* decl);
+        static clang::QualType UnWrapperFixArray(clang::QualType type);
+        static bool IsArray(clang::QualType type);
+        static uint32_t GetArrayElementCount(clang::QualType type);
 
         // 展平函数/成员函数签名；includeParams 为 true 时追加参数类型后缀以区分重载
         static std::string FlattenFunction(const clang::FunctionDecl* func, bool includeParams = true);

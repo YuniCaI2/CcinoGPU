@@ -33,6 +33,10 @@ namespace Ccino {
             }
 
             auto type = field->getType().getNonReferenceType().getCanonicalType().getUnqualifiedType();
+
+
+            // 剥离外层定长数组 (T[N] / std::array<T, N>), 避免把 std::array 当作自定义结构体入图, 在下面Flatten 方法会直接获得dimension
+            type = SignatureFlattener::UnWrapperFixArray(type);
             //处理包装器
             if (auto* tmp = llvm::dyn_cast_or_null<clang::ClassTemplateSpecializationDecl>(type->getAsCXXRecordDecl())) {
                 //Accessor
@@ -61,7 +65,7 @@ namespace Ccino {
 
             auto flattenType = SignatureFlattener::FlattenType(field->getType());
 
-            if (SignatureFlattener::IsAccessor(field->getType())) {
+            if (SignatureFlattener::IsAccessor(type)) {
                 flattenType.name += "_Ref";
             }
             declField->type = flattenType.name;

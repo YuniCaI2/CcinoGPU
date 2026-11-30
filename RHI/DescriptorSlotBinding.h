@@ -2,6 +2,7 @@
 #include "RHI/RHIStruct.h"
 #include "ShaderStruct/UniformData.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -34,27 +35,31 @@ namespace Ccino::RHI {
         DescriptorSlotBinding& operator=(const DescriptorSlotBinding&) = delete;
         ~DescriptorSlotBinding(); //UniformBuffer 交给Context 按飞行帧延迟释放
 
-        DescriptorSlotBinding& BindBuffer(const std::string& name, RID rid); //写入Buffer 的BDA
-        DescriptorSlotBinding& BindAS(const std::string& name, RID rid); //写入TLAS 的设备地址
-        DescriptorSlotBinding& BindSampler(const std::string& name, SamplerType type); //写入Sampler 在全局DescriptorSet 中的数组索引
+        DescriptorSlotBinding& BindBuffer(const std::string& name, RID rid, uint32_t arrayIndex = 0); //写入Buffer 的BDA
+        DescriptorSlotBinding& BindAS(const std::string& name, RID rid, uint32_t arrayIndex = 0); //写入TLAS 的设备地址
+        DescriptorSlotBinding& BindSampler(const std::string& name, SamplerType type, uint32_t arrayIndex = 0); //写入Sampler 在全局DescriptorSet 中的数组索引
         //TODO: BindTexture, 等RHI 支持Texture 创建后实现, 写入SampledImage / StorageImage 的数组索引
-        DescriptorSlotBinding& BindTexture2DUAV(const std::string& name, RID rid, const ViewRange& viewRange); //StorageTexture StorageImage
-        DescriptorSlotBinding& BindTexture2DSRV(const std::string& name, RID rid, const ViewRange& viewRange); //SampledTexture
+        DescriptorSlotBinding& BindTexture2DUAV(const std::string& name, RID rid, const ViewRange& viewRange, uint32_t arrayIndex = 0); //StorageTexture StorageImage
+        DescriptorSlotBinding& BindTexture2DSRV(const std::string& name, RID rid, const ViewRange& viewRange, uint32_t arrayIndex = 0); //SampledTexture
 
         //常量绑定, 按layout 中声明的类型检查
         template<typename T>
-        DescriptorSlotBinding& BindParam(const std::string& name, const T& param) {
+        DescriptorSlotBinding& BindParam(const std::string& name, const T& param, uint32_t arrayIndex = 0) {
             const UniformOffset& field = FindField(name);
             if (!IsParamCompatible(UniformTypeOf<T>::value, field.uniformDataType)) {
                 throw std::runtime_error("Uniform param type does not match descriptor slot layout: " + name);
             }
-            WriteParam(m_uniformData.data() + field.offset, param);
+            if (arrayIndex >= std::max(1u, field.dimension)) {
+                throw std::out_of_range("Uniform array index out of range: " + name);
+            }
+            const uint32_t elemOffset = field.offset + arrayIndex * GetUniformTypeInfo(field.uniformDataType).size;
+            WriteParam(m_uniformData.data() + elemOffset, param);
             MarkDirty();
             return *this;
         }
 
         //运行期按UniformDataType 和原始指针绑定常量(例如从Lambda 闭包偏移提取)
-        DescriptorSlotBinding& BindParam(const std::string& name, UniformDataType paramType, const void* paramData) {
+        DescriptorSlotBinding& BindParam(const std::string& name, UniformDataType paramType, const void* paramData, uint32_t arrayIndex = 0) {
             if (paramData == nullptr) {
                 throw std::invalid_argument("Uniform param data pointer is null: " + name);
             }
@@ -62,7 +67,11 @@ namespace Ccino::RHI {
             if (!IsParamCompatible(paramType, field.uniformDataType)) {
                 throw std::runtime_error("Uniform param type does not match descriptor slot layout: " + name);
             }
-            WriteParam(m_uniformData.data() + field.offset, paramType, paramData);
+            if (arrayIndex >= std::max(1u, field.dimension)) {
+                throw std::out_of_range("Uniform array index out of range: " + name);
+            }
+            const uint32_t elemOffset = field.offset + arrayIndex * GetUniformTypeInfo(field.uniformDataType).size;
+            WriteParam(m_uniformData.data() + elemOffset, paramType, paramData);
             MarkDirty();
             return *this;
         }
@@ -83,7 +92,7 @@ namespace Ccino::RHI {
 
         const UniformOffset& FindField(const std::string& name) const;
         void MarkDirty();
-        DescriptorSlotBinding& BindTexture2D(const std::string& name, RID rid, const ViewRange& viewRange, bool storage);
+        DescriptorSlotBinding& BindTexture2D(const std::string& name, RID rid, const ViewRange& viewRange, bool storage, uint32_t arrayIndex = 0);
 
         struct BoundTexture {
             bool storage = false;

@@ -170,13 +170,14 @@ namespace Ccino::RHI {
         uint32_t currentOffset = 0;
 
         //按声明顺序排布: 先对齐到成员的基础对齐, 再加上成员大小
-        for (const auto& [name, uniformType] : layout) {
+        for (const auto& [name, uniformType, dim] : layout) {
             const UniformTypeInfo info = GetUniformTypeInfo(uniformType);
+            const uint32_t count = std::max(1u, dim);
             currentOffset = AlignUp(currentOffset, info.alignment);
-            if (!offsets.emplace(name, UniformOffset{currentOffset, uniformType}).second) {
+            if (!offsets.emplace(name, UniformOffset{currentOffset, uniformType, count}).second) {
                 throw std::runtime_error("Duplicate field name in descriptor slot layout: " + name);
             }
-            currentOffset += info.size;
+            currentOffset += info.size * count;
         }
 
         //块整体按8 字节对齐, 尾部补齐
@@ -196,10 +197,13 @@ namespace Ccino::RHI {
         std::fill(m_frameDirty.begin(), m_frameDirty.end(), 1);
     }
 
-    DescriptorSlotBinding& DescriptorSlotBinding::BindBuffer(const std::string& name, RID rid) {
+    DescriptorSlotBinding& DescriptorSlotBinding::BindBuffer(const std::string& name, RID rid, uint32_t arrayIndex) {
         const UniformOffset& field = FindField(name);
         if (field.uniformDataType != UniformDataType::Buffer) {
             throw std::runtime_error("Field is not a buffer in descriptor slot layout: " + name);
+        }
+        if (arrayIndex >= std::max(1u, field.dimension)) {
+            throw std::out_of_range("Buffer array index out of range: " + name);
         }
 
         VkBufferUsageFlags2 usage = 0;
@@ -211,47 +215,59 @@ namespace Ccino::RHI {
         }
 
         const uint64_t address = m_context->GetBufferBDA(rid);
-        WriteParam(m_uniformData.data() + field.offset, address);
+        const uint32_t elemOffset = field.offset + arrayIndex * GetUniformTypeInfo(field.uniformDataType).size;
+        WriteParam(m_uniformData.data() + elemOffset, address);
         MarkDirty();
         return *this;
     }
 
-    DescriptorSlotBinding& DescriptorSlotBinding::BindAS(const std::string& name, RID rid) {
+    DescriptorSlotBinding& DescriptorSlotBinding::BindAS(const std::string& name, RID rid, uint32_t arrayIndex) {
         const UniformOffset& field = FindField(name);
         if (field.uniformDataType != UniformDataType::AccelerationStructure) {
             throw std::runtime_error("Field is not an acceleration structure in descriptor slot layout: " + name);
         }
+        if (arrayIndex >= std::max(1u, field.dimension)) {
+            throw std::out_of_range("Acceleration structure array index out of range: " + name);
+        }
 
         const uint64_t address = m_context->GetASAddress(rid);
-        WriteParam(m_uniformData.data() + field.offset, address);
+        const uint32_t elemOffset = field.offset + arrayIndex * GetUniformTypeInfo(field.uniformDataType).size;
+        WriteParam(m_uniformData.data() + elemOffset, address);
         MarkDirty();
         return *this;
     }
 
-    DescriptorSlotBinding& DescriptorSlotBinding::BindSampler(const std::string& name, SamplerType type) {
+    DescriptorSlotBinding& DescriptorSlotBinding::BindSampler(const std::string& name, SamplerType type, uint32_t arrayIndex) {
         const UniformOffset& field = FindField(name);
         if (field.uniformDataType != UniformDataType::Sampler) {
             throw std::runtime_error("Field is not a sampler in descriptor slot layout: " + name);
         }
-        WriteParam(m_uniformData.data() + field.offset, m_slotContext->GetSamplerIndex(type));
+        if (arrayIndex >= std::max(1u, field.dimension)) {
+            throw std::out_of_range("Sampler array index out of range: " + name);
+        }
+        const uint32_t elemOffset = field.offset + arrayIndex * GetUniformTypeInfo(field.uniformDataType).size;
+        WriteParam(m_uniformData.data() + elemOffset, m_slotContext->GetSamplerIndex(type));
         MarkDirty();
         return *this;
     }
 
-    DescriptorSlotBinding& DescriptorSlotBinding::BindTexture2DUAV(const std::string& name, RID rid, const ViewRange& viewRange) {
-        return BindTexture2D(name, rid, viewRange, true);
+    DescriptorSlotBinding& DescriptorSlotBinding::BindTexture2DUAV(const std::string& name, RID rid, const ViewRange& viewRange, uint32_t arrayIndex) {
+        return BindTexture2D(name, rid, viewRange, true, arrayIndex);
     }
 
-    DescriptorSlotBinding& DescriptorSlotBinding::BindTexture2DSRV(const std::string& name, RID rid, const ViewRange& viewRange) {
-        return BindTexture2D(name, rid, viewRange, false);
+    DescriptorSlotBinding& DescriptorSlotBinding::BindTexture2DSRV(const std::string& name, RID rid, const ViewRange& viewRange, uint32_t arrayIndex) {
+        return BindTexture2D(name, rid, viewRange, false, arrayIndex);
     }
 
-    DescriptorSlotBinding& DescriptorSlotBinding::BindTexture2D(const std::string& name, RID rid, const ViewRange& viewRange, bool storage) {
+    DescriptorSlotBinding& DescriptorSlotBinding::BindTexture2D(const std::string& name, RID rid, const ViewRange& viewRange, bool storage, uint32_t arrayIndex) {
         const UniformOffset& field = FindField(name);
         const UniformDataType expected = storage ? UniformDataType::StorageImage : UniformDataType::SampledImage;
         if (field.uniformDataType != expected) {
             throw std::runtime_error(std::string("Field is not a ") + (storage ? "storage" : "sampled") +
                 " image in descriptor slot layout: " + name);
+        }
+        if (arrayIndex >= std::max(1u, field.dimension)) {
+            throw std::out_of_range("Texture array index out of range: " + name);
         }
         const RID imageView = m_context->CreateTextureView(rid, viewRange);
 
@@ -263,13 +279,15 @@ namespace Ccino::RHI {
             throw;
         }
 
-        //重绑同一个字段时, 旧View 可能还在被飞行中的命令通过旧索引访问, 交给DescriptorSlot 延迟回收
-        if (auto it = m_boundTextures.find(name); it != m_boundTextures.end()) {
+        //重绑同一个字段/数组元素时, 旧View 可能还在被飞行中的命令通过旧索引访问, 交给DescriptorSlot 延迟回收
+        const std::string boundKey = arrayIndex == 0 ? name : (name + "[" + std::to_string(arrayIndex) + "]");
+        if (auto it = m_boundTextures.find(boundKey); it != m_boundTextures.end()) {
             m_slotContext->DeferReleaseTexture(it->second.storage, it->second.imageView);
         }
-        m_boundTextures[name] = BoundTexture{storage, imageView};
+        m_boundTextures[boundKey] = BoundTexture{storage, imageView};
 
-        WriteParam(m_uniformData.data() + field.offset, index);
+        const uint32_t elemOffset = field.offset + arrayIndex * GetUniformTypeInfo(field.uniformDataType).size;
+        WriteParam(m_uniformData.data() + elemOffset, index);
         MarkDirty();
         return *this;
     }

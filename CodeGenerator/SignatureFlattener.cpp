@@ -9,6 +9,7 @@
 #include <llvm/Support/Casting.h>
 #include <cctype>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -112,6 +113,76 @@ namespace Ccino {
         return result;
     }
 
+    clang::QualType SignatureFlattener::UnWrapperFixArray(clang::QualType type) {
+        if (type.isNull()) return type;
+        type = type.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+        while (true) {
+            if (const auto* arr = llvm::dyn_cast<clang::ConstantArrayType>(type.getTypePtr())) {
+                type = arr->getElementType().getNonReferenceType().getCanonicalType().getUnqualifiedType();
+                continue;
+            }
+            if (const auto* rec = type->getAsCXXRecordDecl()) {
+                if (const auto* spec = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(rec)) {
+                    const auto& args = spec->getTemplateArgs();
+                    if (spec->getName() == "array" && IsInNamespace(spec, "std") && args.size() >= 2 &&
+                        args[0].getKind() == clang::TemplateArgument::Type &&
+                        args[1].getKind() == clang::TemplateArgument::Integral) {
+                        type = args[0].getAsType().getNonReferenceType().getCanonicalType().getUnqualifiedType();
+                        continue;
+                    }
+                }
+            }
+            break;
+        }
+        return type;
+    }
+
+    bool SignatureFlattener::IsArray(clang::QualType type) {
+        if (type.isNull()) return false;
+        type = type.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+        if (llvm::dyn_cast<clang::ConstantArrayType>(type.getTypePtr())) {
+            return true;
+        }
+        if (const auto* rec = type->getAsCXXRecordDecl()) {
+            if (const auto* spec = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(rec)) {
+                const auto& args = spec->getTemplateArgs();
+                if (spec->getName() == "array" && IsInNamespace(spec, "std") && args.size() >= 2 &&
+                    args[0].getKind() == clang::TemplateArgument::Type &&
+                    args[1].getKind() == clang::TemplateArgument::Integral) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    uint32_t SignatureFlattener::GetArrayElementCount(clang::QualType type) {
+        if (type.isNull()) return 1u;
+        type = type.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+        uint32_t total = 1u;
+        while (true) {
+            if (const auto* arr = llvm::dyn_cast<clang::ConstantArrayType>(type.getTypePtr())) {
+                total *= static_cast<uint32_t>(arr->getSize().getZExtValue());
+                type = arr->getElementType().getNonReferenceType().getCanonicalType().getUnqualifiedType();
+                continue;
+            }
+            if (const auto* rec = type->getAsCXXRecordDecl()) {
+                if (const auto* spec = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(rec)) {
+                    const auto& args = spec->getTemplateArgs();
+                    if (spec->getName() == "array" && IsInNamespace(spec, "std") && args.size() >= 2 &&
+                        args[0].getKind() == clang::TemplateArgument::Type &&
+                        args[1].getKind() == clang::TemplateArgument::Integral) {
+                        total *= static_cast<uint32_t>(args[1].getAsIntegral().getExtValue());
+                        type = args[0].getAsType().getNonReferenceType().getCanonicalType().getUnqualifiedType();
+                        continue;
+                    }
+                }
+            }
+            break;
+        }
+        return total;
+    }
+
     std::string SignatureFlattener::FlattenFunction(const clang::FunctionDecl* func, bool includeParams) {
         if (!func) return {};
         std::string result = Flatten(func);
@@ -140,28 +211,9 @@ namespace Ccino {
         clang::QualType canonical = type.getNonReferenceType().getCanonicalType().getUnqualifiedType();
 
         // 1. 剥离外层 C 原生定长数组 T[N] 与 std::array<T, N> / Ccino::Array<T, N> 的维度
-        clang::QualType elemType = canonical;
-        std::string dimensions;
-        while (true) {
-            if (const auto* arr = llvm::dyn_cast<clang::ConstantArrayType>(elemType.getTypePtr())) {
-                dimensions += "[" + std::to_string(arr->getSize().getZExtValue()) + "]";
-                elemType = arr->getElementType().getNonReferenceType().getCanonicalType().getUnqualifiedType();
-                continue;
-            }
-            if (const auto* record = elemType->getAsCXXRecordDecl()) {
-                if (const auto* spec = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(record)) {
-                    const clang::TemplateArgumentList& args = spec->getTemplateArgs();
-                    if (spec->getName() == "array" && IsInNamespace(spec, "std") && args.size() >= 2 &&
-                        args[0].getKind() == clang::TemplateArgument::Type &&
-                        args[1].getKind() == clang::TemplateArgument::Integral) {
-                        dimensions += "[" + std::to_string(args[1].getAsIntegral().getExtValue()) + "]";
-                        elemType = args[0].getAsType().getNonReferenceType().getCanonicalType().getUnqualifiedType();
-                        continue;
-                    }
-                }
-            }
-            break;
-        }
+        clang::QualType elemType = UnWrapperFixArray(canonical);
+        auto count = GetArrayElementCount(canonical); //这里必定返回为1
+        std::string dimensions =  count > 0 && elemType != canonical ? "[" + std::to_string(count) + "]" : "";
 
         // 2. 基础内置标量类型
         if (const auto* builtin = elemType->getAs<clang::BuiltinType>()) {

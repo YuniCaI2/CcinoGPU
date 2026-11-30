@@ -443,7 +443,6 @@ namespace Ccino
         std::string fsGLSL = kGLSLHeader.data();
 
         //合并
-        //TODO:修复当前的DescriptorSlotLayout的布局和UniformReference 对齐后者是GLSL 生成的代码前者是CPU端和GPU通信的约定偏移
         std::unordered_map<std::string, UniformData> uniformDataSet;
         DescriptorSlotLayout descriptorSlotLayout{};
         for (auto& data : vsDescriptorSlotLayout) {

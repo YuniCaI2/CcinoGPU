@@ -54,7 +54,6 @@ namespace {
         settings.flightFrameCount = 2;
         settings.windowWidth = kWidth;
         settings.windowHeight = kHeight;
-        settings.bVsync = true;
         settings.bUseImgui = true;
         if (!ctx.Init(settings)) {
             std::cerr << "Failed to initialize Ccino context\n";

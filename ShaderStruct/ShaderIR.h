@@ -40,8 +40,10 @@ namespace Ccino {
         std::string name{}; //结构体名
         uint32_t offset{}; // 当前的Pass的Lambda的堆偏移,后续Cpp消费这个堆偏移实现绑定
         UniformDataType uniformDataType;
+        uint32_t dimension = 1; //数组长度(非数组为 1)
+        uint32_t elemStride = 0; //元素在 C++ Lambda 闭包中的字节步长
     };
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShaderUniformDataBinding, name, offset, uniformDataType)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShaderUniformDataBinding, name, offset, uniformDataType, dimension, elemStride)
 
     struct ShaderVariant {
         std::string code;

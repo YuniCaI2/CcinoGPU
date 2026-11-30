@@ -733,28 +733,47 @@ namespace Ccino {
                 //偏移映射: 按 ShaderIR 记录的偏移, 从 Lambda 闭包里取出捕获的资源和常量
                 auto bindUniforms = [&](const std::vector<ShaderUniformDataBinding>& bindings, std::vector<char>& lambdaData) {
                     for (auto& data : bindings) {
-                        char* field = lambdaData.data() + data.offset;
-                        if (data.uniformDataType == UniformDataType::Buffer) {
-                            //直接得到Accessor第一个元素 rid , lambda实例化后相当于是一个struct
-                            auto* rid = reinterpret_cast<RID*>(field);
-                            RID rhiBufferRID = m_resources.Get(*rid)->GetRHI();
-                            descriptorSlot->BindBuffer(data.name, rhiBufferRID);
-                        } else if (data.uniformDataType == UniformDataType::SampledImage) {
-                            auto* rid = reinterpret_cast<RID*>(field);
-                            auto* viewRange = reinterpret_cast<ViewRange*>(field + sizeof(RID)); // RID中有3个uint64的对象，能保证对齐
-                            RID rhiTextureRID = m_resources.Get(*rid)->GetRHI();
-                            descriptorSlot->BindTexture2DSRV(data.name, rhiTextureRID, *viewRange);
-                        } else if (data.uniformDataType == UniformDataType::StorageImage) {
-                            auto* rid = reinterpret_cast<RID*>(field);
-                            auto* viewRange = reinterpret_cast<ViewRange*>(field + sizeof(RID)); // RID中有3个uint64的对象，能保证对齐
-                            RID rhiTextureRID = m_resources.Get(*rid)->GetRHI();
-                            descriptorSlot->BindTexture2DUAV(data.name, rhiTextureRID, *viewRange);
-                        } else if (data.uniformDataType == UniformDataType::AccelerationStructure) {
-                            auto* rid = reinterpret_cast<RID*>(field);
-                            RID rhiASRID = m_resources.Get(*rid)->GetRHI();
-                            descriptorSlot->BindAS(data.name, rhiASRID);
-                        } else {
-                            descriptorSlot->BindParam(data.name, data.uniformDataType, field);
+                        const uint32_t count = std::max(1u, data.dimension);
+                        for (uint32_t i = 0; i < count; ++i) {
+                            char* field = lambdaData.data() + data.offset + i * data.elemStride;
+                            if (data.uniformDataType == UniformDataType::Buffer) {
+                                //直接得到Accessor第一个元素 rid , lambda实例化后相当于是一个struct
+                                auto* rid = reinterpret_cast<RID*>(field);
+                                auto* resource = m_resources.Get(*rid);
+                                if (resource == nullptr) {
+                                    continue;
+                                }
+                                RID rhiBufferRID = resource->GetRHI();
+                                descriptorSlot->BindBuffer(data.name, rhiBufferRID, i);
+                            } else if (data.uniformDataType == UniformDataType::SampledImage) {
+                                auto* rid = reinterpret_cast<RID*>(field);
+                                auto* resource = m_resources.Get(*rid);
+                                if (resource == nullptr) {
+                                    continue;
+                                }
+                                auto* viewRange = reinterpret_cast<ViewRange*>(field + sizeof(RID)); // RID中有3个uint64的对象，能保证对齐
+                                RID rhiTextureRID = resource->GetRHI();
+                                descriptorSlot->BindTexture2DSRV(data.name, rhiTextureRID, *viewRange, i);
+                            } else if (data.uniformDataType == UniformDataType::StorageImage) {
+                                auto* rid = reinterpret_cast<RID*>(field);
+                                auto* resource = m_resources.Get(*rid);
+                                if (resource == nullptr) {
+                                    continue;
+                                }
+                                auto* viewRange = reinterpret_cast<ViewRange*>(field + sizeof(RID)); // RID中有3个uint64的对象，能保证对齐
+                                RID rhiTextureRID = resource->GetRHI();
+                                descriptorSlot->BindTexture2DUAV(data.name, rhiTextureRID, *viewRange, i);
+                            } else if (data.uniformDataType == UniformDataType::AccelerationStructure) {
+                                auto* rid = reinterpret_cast<RID*>(field);
+                                auto* resource = m_resources.Get(*rid);
+                                if (resource == nullptr) {
+                                    continue;
+                                }
+                                RID rhiASRID = resource->GetRHI();
+                                descriptorSlot->BindAS(data.name, rhiASRID, i);
+                            } else {
+                                descriptorSlot->BindParam(data.name, data.uniformDataType, field, i);
+                            }
                         }
                     }
                 };

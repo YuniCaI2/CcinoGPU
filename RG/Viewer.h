@@ -71,6 +71,7 @@ namespace Ccino {
     template<TextureAccessFlags textureAccessFlags, ViewType viewType = ViewType::Float>
     class Viewer {
     public:
+        Viewer() = default;
         Viewer(const RID resource, ViewRange viewRange) {
             m_resource = resource;
             m_viewRange = viewRange;
