@@ -1,5 +1,5 @@
 // RayQuery Path Tracing Demo:
-//   1. 通过 LoadModel 加载 Khronos DamagedHelmet.glb (几何 + 全套 PBR 贴图) 构建 BLAS, 并与地面 Ground BLAS 组合成 TLAS
+//   1. 通过 LoadModel 加载 Khronos DamagedHelmet.glb (几何 + 全套 PBR 贴图) 构建 BLAS, 并嵌入无内部光源的 Cornell Box BLAS 组合成 TLAS
 //   2. Pass 1 (RayQueryPathTracePass): 全屏 FS 发射多跳路径追踪光线 (GGX + Cosine 重要性采样 + 俄罗斯轮盘赌),
 //      通过 Alpha 混合将线性 HDR 均值渐进累积到 RGBA16_Float 缓冲
 //   3. Pass 2 (RayQueryToneMapPass): 对累积后的线性 HDR 缓冲执行 ACES 色调映射, 输出到 RGBA8_sRGB 后 Blit 到交换链
@@ -48,7 +48,7 @@ namespace {
 
     int RunDemo(uint64_t maxFrames) {
         Ccino::Context ctx;
-        Camera camera({0.0f, 0.45f, -2.8f}, 90.0f, kWidth * 1.0f / kHeight);
+        Camera camera({0.0f, 0.85f, -3.55f}, 90.0f, kWidth * 1.0f / kHeight);
         RHISettings settings{};
         settings.bUseSwapChain = true;
         settings.flightFrameCount = 2;
@@ -80,9 +80,9 @@ namespace {
         const auto& helmetVB = helmetModel->vertexBuffers[posView[0]];
         const auto& helmetIB = helmetModel->meshBuffers[0];
 
-        // 旋转 180° 让头盔面罩朝向 -Z (面向相机), 并抬高使其底面贴合 y = -0.5 地面
+        // 旋转 180° 让头盔面罩朝向 -Z (面向相机), 居中嵌入康奈尔盒并贴合 y = -0.5 地板
         const Ccino::Mat4 helmetWorldMat =
-            glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.42f, 0.0f)) *
+            glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.42f, -0.18f)) *
             glm::rotate(glm::mat4(1.0f), glm::radians(180.0f), glm::vec3(0.0f, 1.0f, 0.0f)) *
             helmetMesh.trans;
         const Ccino::Mat3 helmetNormalMat = glm::transpose(glm::inverse(glm::mat3(helmetWorldMat)));
@@ -113,36 +113,69 @@ namespace {
         auto aoTexture        = resolveTex(TextureType::AO,         {255, 255, 255, 255}, Ccino::TextureFormat::RGBA8_UNorm);
         auto emissiveTexture  = resolveTex(TextureType::EMISSIVE,   {0,   0,   0,   255}, Ccino::TextureFormat::RGBA8_sRGB);
 
-        // 2. 构建地面平面 BLAS
-        const std::vector<PositionVertex> planeVertices = {
-            {-5.0f, 0.0f, -5.0f},
-            { 5.0f, 0.0f, -5.0f},
-            { 5.0f, 0.0f,  5.0f},
-            {-5.0f, 0.0f,  5.0f},
+        // 2. 构建无内部光源的 Cornell Box BLAS (地板 / 天花板 / 后墙 / 左红墙 / 右绿墙, -Z 前方开口朝向相机)
+        constexpr float kBoxMinX = -1.8f;
+        constexpr float kBoxMaxX =  1.8f;
+        constexpr float kBoxMinY = -0.5f;
+        constexpr float kBoxMaxY =  2.5f;
+        constexpr float kBoxMinZ = -1.6f;
+        constexpr float kBoxMaxZ =  1.6f;
+        const std::vector<PositionVertex> cornellVertices = {
+            // Face 0 (prim 0..1): Floor (y = kBoxMinY, +Y)
+            {kBoxMinX, kBoxMinY, kBoxMinZ},
+            {kBoxMaxX, kBoxMinY, kBoxMinZ},
+            {kBoxMaxX, kBoxMinY, kBoxMaxZ},
+            {kBoxMinX, kBoxMinY, kBoxMaxZ},
+            // Face 1 (prim 2..3): Ceiling (y = kBoxMaxY, -Y)
+            {kBoxMinX, kBoxMaxY, kBoxMinZ},
+            {kBoxMaxX, kBoxMaxY, kBoxMinZ},
+            {kBoxMaxX, kBoxMaxY, kBoxMaxZ},
+            {kBoxMinX, kBoxMaxY, kBoxMaxZ},
+            // Face 2 (prim 4..5): Back wall (z = kBoxMaxZ, -Z)
+            {kBoxMinX, kBoxMinY, kBoxMaxZ},
+            {kBoxMaxX, kBoxMinY, kBoxMaxZ},
+            {kBoxMaxX, kBoxMaxY, kBoxMaxZ},
+            {kBoxMinX, kBoxMaxY, kBoxMaxZ},
+            // Face 3 (prim 6..7): Left wall (屏幕左侧 = +X, -X 法线, 红色)
+            {kBoxMaxX, kBoxMinY, kBoxMinZ},
+            {kBoxMaxX, kBoxMinY, kBoxMaxZ},
+            {kBoxMaxX, kBoxMaxY, kBoxMaxZ},
+            {kBoxMaxX, kBoxMaxY, kBoxMinZ},
+            // Face 4 (prim 8..9): Right wall (屏幕右侧 = -X, +X 法线, 绿色)
+            {kBoxMinX, kBoxMinY, kBoxMinZ},
+            {kBoxMinX, kBoxMinY, kBoxMaxZ},
+            {kBoxMinX, kBoxMaxY, kBoxMaxZ},
+            {kBoxMinX, kBoxMaxY, kBoxMinZ},
         };
-        const std::vector<uint32_t> planeIndices = {0, 2, 1, 0, 3, 2};
+        const std::vector<uint32_t> cornellIndices = {
+             0,  2,  1,   0,  3,  2, // Floor
+             4,  5,  6,   4,  6,  7, // Ceiling
+             8, 10,  9,   8, 11, 10, // Back wall
+            12, 13, 14,  12, 14, 15, // Left wall (Red)
+            16, 18, 17,  16, 19, 18, // Right wall (Green)
+        };
 
-        auto planeVB = ctx.CreateBuffer({.size = static_cast<uint32_t>(sizeof(PositionVertex) * planeVertices.size())});
-        auto planeIB = ctx.CreateBuffer({.size = static_cast<uint32_t>(sizeof(uint32_t) * planeIndices.size())});
-        planeVB->Copy(planeVertices.data());
-        planeIB->Copy(planeIndices.data());
-        planeVB->Flush();
-        planeIB->Flush();
+        auto cornellVB = ctx.CreateBuffer({.size = static_cast<uint32_t>(sizeof(PositionVertex) * cornellVertices.size())});
+        auto cornellIB = ctx.CreateBuffer({.size = static_cast<uint32_t>(sizeof(uint32_t) * cornellIndices.size())});
+        cornellVB->Copy(cornellVertices.data());
+        cornellIB->Copy(cornellIndices.data());
+        cornellVB->Flush();
+        cornellIB->Flush();
 
-        auto planeBLAS = ctx.CreateBLAS({
-            .vertexBuffer  = planeVB,
+        auto cornellBoxBLAS = ctx.CreateBLAS({
+            .vertexBuffer  = cornellVB,
             .vertexStride  = sizeof(PositionVertex),
-            .vertexCount   = static_cast<uint32_t>(planeVertices.size()),
+            .vertexCount   = static_cast<uint32_t>(cornellVertices.size()),
             .indexType     = Ccino::RHI::IndexType::e32,
-            .indexBuffer   = planeIB,
-            .indexCount    = static_cast<uint32_t>(planeIndices.size()),
+            .indexBuffer   = cornellIB,
+            .indexCount    = static_cast<uint32_t>(cornellIndices.size()),
             .geometryFlags = Ccino::RHI::GeometryFlagBits::QPAQUE,
         });
 
-        // 3. 组合成 TLAS (地面 + DamagedHelmet)
+        // 3. 组合成 TLAS (Cornell Box + DamagedHelmet)
         auto tlas = ctx.CreateTLAS({
             .instances = {
-                {.transform = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -0.5f, 0.0f)), .blas = planeBLAS, .customIndex = 0, .bCulling = false},
+                {.transform = glm::mat4(1.0f), .blas = cornellBoxBLAS, .customIndex = 0, .bCulling = false},
                 {.transform = helmetWorldMat, .blas = helmetBLAS, .customIndex = 1, .bCulling = false},
             }
         });
@@ -298,15 +331,26 @@ namespace {
                     surface.emissive  = Ccino::Vec3(0.0f, 0.0f, 0.0f);
 
                     if (instId == 0) {
+                        // Cornell Box 5 面 (无内部光源): 地板/天花板/后墙为哑光白, 左墙红, 右墙绿
+                        surface.albedo    = Ccino::Vec3(0.73f, 0.73f, 0.73f);
+                        surface.roughness = 0.92f;
+                        surface.metallic  = 0.0f;
+                        if (primId < 2) {
+                            surface.normal = Ccino::Vec3(0.0f, 1.0f, 0.0f);
+                        } else if (primId < 4) {
+                            surface.normal = Ccino::Vec3(0.0f, -1.0f, 0.0f);
+                        } else if (primId < 6) {
+                            surface.normal = Ccino::Vec3(0.0f, 0.0f, -1.0f);
+                        } else if (primId < 8) {
+                            surface.normal = Ccino::Vec3(-1.0f, 0.0f, 0.0f);
+                            surface.albedo = Ccino::Vec3(0.65f, 0.05f, 0.05f);
+                        } else {
+                            surface.normal = Ccino::Vec3(1.0f, 0.0f, 0.0f);
+                            surface.albedo = Ccino::Vec3(0.12f, 0.45f, 0.15f);
+                        }
                         if (Ccino::Dot(surface.normal, V) < 0.0f) {
                             surface.normal = -surface.normal;
                         }
-                        float cx = Ccino::Floor(hitPos.x * 2.0f);
-                        float cz = Ccino::Floor(hitPos.z * 2.0f);
-                        float checker = Ccino::Mod(cx + cz, 2.0f);
-                        surface.albedo    = checker < 0.5f ? Ccino::Vec3(0.18f, 0.20f, 0.24f) : Ccino::Vec3(0.36f, 0.39f, 0.44f);
-                        surface.roughness = checker < 0.5f ? 0.38f : 0.65f;
-                        surface.metallic  = 0.05f;
                     } else {
                         float b0 = 1.0f - bary.x - bary.y;
                         float b1 = bary.x;
@@ -487,9 +531,9 @@ namespace {
         aoTexture.Reset();
         emissiveTexture.Reset();
         helmetModel.reset();
-        planeBLAS.Reset();
-        planeVB.Reset();
-        planeIB.Reset();
+        cornellBoxBLAS.Reset();
+        cornellVB.Reset();
+        cornellIB.Reset();
         ctx.DestroyRGBuilder("RayQueryDemo");
         ctx.Destroy();
         return 0;

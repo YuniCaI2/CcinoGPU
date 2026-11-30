@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <vulkan/vulkan_core.h>
 #include "RHI/Context.h"
+#include "Utils/Hash.h"
 #include "Utils/RefCounted.hpp"
 
 
@@ -73,16 +74,9 @@ namespace Ccino {
 //处理CreateArgs Hash
 namespace std {
     template<>
-    struct hash<Ccino::Buffer::CreateArgs> {
-        size_t operator()(const Ccino::Buffer::CreateArgs& args) const noexcept {
-            auto combine = [](uint64_t seed, uint64_t value) noexcept {
-                return seed ^ (value + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2));
-            };
-
-            uint64_t h = args.size;
-            h = combine(h, static_cast<uint64_t>(args.usage));
-            h = combine(h, static_cast<uint64_t>(args.hostAccess));
-            return static_cast<size_t>(h);
-        }
-    };
+    struct hash<Ccino::Buffer::CreateArgs>
+        : Ccino::Detail::MemberHash<
+            &Ccino::Buffer::CreateArgs::size,
+            &Ccino::Buffer::CreateArgs::usage,
+            &Ccino::Buffer::CreateArgs::hostAccess> {};
 }
