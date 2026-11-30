@@ -49,6 +49,7 @@ target_compile_definitions(CodeGenerator PUBLIC
 )
 
 target_link_libraries(CodeGenerator PUBLIC
+    Utils
     glm::glm
     nlohmann_json::nlohmann_json
     clangTooling
@@ -83,7 +84,7 @@ file(GLOB CCINO_SHADER_GEN_ROOT_SOURCES CONFIGURE_DEPENDS
 list(APPEND CCINO_SHADER_GEN_INPUTS ${CCINO_SHADER_GEN_ROOT_SOURCES})
 
 set(CCINO_SHADER_GEN_SKIP_DIRS
-    ThirdPart CodeGenerator GLSLCompiler RHI Core RG Context .CcinoGPU
+    ThirdPart CodeGenerator GLSLCompiler Utils RHI Core RG Context .CcinoGPU
 )
 file(GLOB CCINO_SHADER_GEN_CHILD_DIRS LIST_DIRECTORIES true "${CMAKE_SOURCE_DIR}/*")
 foreach(dir ${CCINO_SHADER_GEN_CHILD_DIRS})

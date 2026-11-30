@@ -3,9 +3,9 @@
 #include "Accessor.h"
 #include "AccessorEnums.h"
 #include "Buffer.h"
-#include "CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "Context/CcinoContext.h"
-#include "RefCounted.hpp"
+#include "Utils/RefCounted.hpp"
 #include "RenderGraph.h"
 #include "CubeMesh.h"
 #include <array>

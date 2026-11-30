@@ -1,4 +1,4 @@
-#include "CcinoType.h"
+#include "Utils/CcinoType.h"
 
 namespace Ccino {
     void RayQueryTerminateEXT(RayQueryEXT& rayQuery) { (void)rayQuery; }

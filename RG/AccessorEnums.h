@@ -1,6 +1,6 @@
 #pragma once
 #include <cstdint>
-#include "Core/Flags.h"
+#include "Utils/Flags.h"
 #include <variant>
 
 enum class BufferAccessFlagBits : uint32_t {

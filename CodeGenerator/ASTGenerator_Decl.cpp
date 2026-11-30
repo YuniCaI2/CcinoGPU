@@ -1,7 +1,7 @@
 #include "CodeGenerator/ASTGenerator.h"
 #include "CodeGenerator/GLSLAST.h"
 #include "CodeGenerator/SignatureFlattener.h"
-#include "Core/CcinoType.h"
+#include "Utils/CcinoType.h"
 #include <clang/AST/Decl.h>
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/DeclTemplate.h>

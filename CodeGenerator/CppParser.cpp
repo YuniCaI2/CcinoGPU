@@ -1,6 +1,6 @@
 #include "CppParser.h"
 #include "ASTGenerator.h"
-#include "Core/ThreadPoo.h"
+#include "Utils/ThreadPoo.h"
 #include "GLSLAST.h"
 #include "ShaderStruct/ShaderCommon.h"
 #include "ShaderStruct/UniformData.h"
@@ -233,6 +233,7 @@ namespace Ccino
                 "/ThirdPart/",
                 "/CodeGenerator/",
                 "/GLSLCompiler/",
+                "/Utils/",
                 "/RHI/",
                 "/Core/",
                 "/RG/",

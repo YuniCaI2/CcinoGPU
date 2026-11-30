@@ -131,8 +131,9 @@ target->Readback(pixels.data());
 
 ```text
 CcinoGPU/
+├── Utils/           # 底层纯基础组件：基础数学类型与着色器内建声明 (CcinoType)、Flags、侵入式智能指针 (RefCounted) 与线程池
 ├── RHI/             # Vulkan 底层封装：Context、Swapchain、BDA Buffer、AS 构建、Bindless DescriptorSlot、Timeline 同步
-├── Core/            # 面向用户的核心资源封装：Buffer、Texture2D、BLAS/TLAS、基础数学类型 (CcinoType) 与智能指针
+├── Core/            # 面向用户的核心资源封装：Buffer、Texture2D、BLAS/TLAS
 ├── RG/              # RenderGraph：Pass 注册、Accessor/Viewer/ASViewer 资源视图、依赖建图与自动 Barrier 生成
 ├── CodeGenerator/   # 基于 Clang LibTooling 的 C++ AST -> GLSL 460 源到源转译器与捕获布局反射
 ├── GLSLCompiler/    # 基于 shaderc 的 GLSL -> SPIR-V 运行期/构建期编译器

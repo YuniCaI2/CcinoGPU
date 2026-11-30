@@ -2,7 +2,7 @@
 #include "Context/CcinoContext.h"
 #include "Core/AccelerationStructure.h"
 #include "Core/Buffer.h"
-#include "Core/CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "RG/RenderGraph.h"
 
 #include <array>

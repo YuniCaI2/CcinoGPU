@@ -1,7 +1,7 @@
 // 窗口绘制一个旋转的三角形: RenderGraph 每帧渲染到离屏 RGBA8 纹理, 再 Blit 到交换链上显示
 // 用法: SwapchainTriangle [帧数], 不传或传 0 时一直运行到关闭窗口或按 Esc; 窗口可以调整大小
 #include "Context/CcinoContext.h"
-#include "Core/CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "Core/Texture2D.h"
 #include "RG/RenderGraph.h"
 

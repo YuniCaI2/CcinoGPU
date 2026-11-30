@@ -10,6 +10,6 @@ if(CCINO_UNITY_BUILD)
 endif()
 
 target_include_directories(RG PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(RG PUBLIC RHI Core)
+target_link_libraries(RG PUBLIC Utils RHI Core)
 
 target_include_directories(RHI PUBLIC ${CMAKE_SOURCE_DIR})

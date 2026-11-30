@@ -3,11 +3,11 @@
 #include "Demo/Common/Camera.h"
 #include "Context/CcinoContext.h"
 #include "Core/Buffer.h"
-#include "Core/CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "Core/Texture2D.h"
 #include "Pass.h"
 #include "RG/RenderGraph.h"
-#include "RefCounted.hpp"
+#include "Utils/RefCounted.hpp"
 #include "Viewer.h"
 #include "glm/ext/matrix_clip_space.hpp"
 

@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "Core/CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "RG/RenderGraph.h"
 #include "CodeGenerator/CppParser.h"
 #include "GLSLCompiler/GLSLCompiler.h"

@@ -24,6 +24,7 @@ add_compile_definitions(
     CCINO_GLOBAL_HEADER_FILE="${CMAKE_SOURCE_DIR}/.CcinoGPU/GlobalHeader.glsl"
     CCINO_SHADER_HUGE_HEADER_PATH="${CMAKE_SOURCE_DIR}/.CcinoGPU/Shaders/HugeHeader.glsl"
 )
+add_subdirectory(Utils)
 add_subdirectory(RHI)
 add_subdirectory(Core)
 add_subdirectory(RG)

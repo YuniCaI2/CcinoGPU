@@ -3,8 +3,8 @@
 #include <cstdint>
 #include <vector>
 #include "Core/Buffer.h"
-#include "Core/CcinoType.h"
-#include "Core/RefCounted.hpp"
+#include "Utils/CcinoType.h"
+#include "Utils/RefCounted.hpp"
 #include "RHI/Context.h"
 
 namespace Ccino {

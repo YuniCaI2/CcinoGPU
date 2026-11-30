@@ -1,5 +1,5 @@
 #include "XPBD.h"
-#include "CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "RenderGraph.h"
 #include "ShaderStruct/ShaderCommon.h"
 

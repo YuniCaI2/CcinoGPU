@@ -1,5 +1,5 @@
 #pragma once
-#include <glm/glm.hpp> //Core/CcinoType.h 中的Vec / Mat 都是glm 类型的别名
+#include <glm/glm.hpp> //Utils/CcinoType.h 中的Vec / Mat 都是glm 类型的别名
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
@@ -28,7 +28,7 @@ namespace Ccino {
         Float, //float
         Double, //double
 
-        //Param 向量 对应Core/CcinoType.h
+        //Param 向量 对应Utils/CcinoType.h
         BVec2, //GLSL bvec 每个分量4字节, glm::bvec 每个分量1字节, BindParam 会逐分量展开成uint32_t
         BVec3,
         BVec4,
@@ -90,7 +90,7 @@ namespace Ccino {
         X(UInt64,   uint64_t,     (UniformTypeInfo{8, 8})) \
         X(Float,    float,        (UniformTypeInfo{4, 4})) \
         X(Double,   double,       (UniformTypeInfo{8, 8})) \
-        /* Param 向量 (对应 Core/CcinoType.h) */ \
+        /* Param 向量 (对应 Utils/CcinoType.h) */ \
         X(BVec2,    glm::bvec2,   (UniformTypeInfo{2 * 4, 4})) \
         X(BVec3,    glm::bvec3,   (UniformTypeInfo{3 * 4, 4})) \
         X(BVec4,    glm::bvec4,   (UniformTypeInfo{4 * 4, 4})) \

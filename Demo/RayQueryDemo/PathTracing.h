@@ -1,5 +1,5 @@
 #pragma once
-#include "Core/CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "Demo/RayQueryDemo/Material.h"
 
 #include <cstdint>

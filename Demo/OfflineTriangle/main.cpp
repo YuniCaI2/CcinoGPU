@@ -1,6 +1,6 @@
 // 离线绘制一个三角形: 颜色管线渲染到 RGBA8 纹理, 读回后写成 BMP, 不依赖任何图片库
 #include "Context/CcinoContext.h"
-#include "Core/CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "Core/Texture2D.h"
 #include "RG/RenderGraph.h"
 

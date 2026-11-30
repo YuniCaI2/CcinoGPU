@@ -1,10 +1,10 @@
 #pragma once
 #include <cstdint>
 #include <variant>
-#include "Core/RefCounted.hpp"
+#include "Utils/RefCounted.hpp"
 #include "RHI/RHIStruct.h"
 #include "Core/Buffer.h"
-#include "Core/Flags.h"
+#include "Utils/Flags.h"
 #include "RG/AccessorEnums.h"
 
 namespace Ccino {

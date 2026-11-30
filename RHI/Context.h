@@ -1,6 +1,6 @@
 #pragma once
-#include "Core/CcinoType.h"
-#include "Core/Flags.h"
+#include "Utils/CcinoType.h"
+#include "Utils/Flags.h"
 #include "GraphicsShaderObject.h"
 #include "RHI/RHIStruct.h"
 #include "RHI/Command.h"

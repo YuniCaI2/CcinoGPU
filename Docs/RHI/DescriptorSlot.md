@@ -131,7 +131,7 @@ descriptorSlot.Update();
 descriptorSlot.Destroy();
 ```
 
-`BindParam` 支持 `bool`、`int32_t`、`uint32_t`、`float`、`double`，以及 `Core/CcinoType.h` 中的全部向量和矩阵类型：
+`BindParam` 支持 `bool`、`int32_t`、`uint32_t`、`float`、`double`，以及 `Utils/CcinoType.h` 中的全部向量和矩阵类型：
 - `bool` 和 `bvec` 会展开成每个分量 4 字节的 `uint32_t`。
 - 矩阵按列写入，跳过列之间的 padding。
 - 不支持的 C++ 类型（如 `size_t`、`int64_t`）在编译期报错。

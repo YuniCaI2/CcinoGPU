@@ -1,5 +1,5 @@
 #pragma once
-#include "Core/RefCounted.hpp"
+#include "Utils/RefCounted.hpp"
 #include "RHI/Context.h"
 
 namespace Ccino {

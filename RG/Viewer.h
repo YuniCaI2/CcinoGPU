@@ -1,6 +1,6 @@
 #pragma once
 #include "AccessorEnums.h"
-#include "CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "RHI/RHIStruct.h"
 #include "Texture2D.h"
 #include <array>

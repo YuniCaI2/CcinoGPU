@@ -8,7 +8,7 @@
 #include "RG/Pass.h"
 #include "RG/Viewer.h"
 #include "RG/ASViewer.h"
-#include "RefCounted.hpp"
+#include "Utils/RefCounted.hpp"
 #include "ShaderStruct/ShaderCommon.h"
 #include "Texture2D.h"
 #include <algorithm>

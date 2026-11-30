@@ -1,6 +1,6 @@
 #pragma once
 #include "Context/CcinoContext.h"
-#include "Core/CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "Core/Texture2D.h"
 
 #include <array>

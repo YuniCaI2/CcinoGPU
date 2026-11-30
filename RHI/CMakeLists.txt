@@ -13,6 +13,7 @@ endif()
 
 target_link_libraries(RHI
     PUBLIC
+        Utils
         Vulkan::Vulkan
         GPUOpen::VulkanMemoryAllocator
         glm::glm

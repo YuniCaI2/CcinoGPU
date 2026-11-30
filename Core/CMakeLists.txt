@@ -1,4 +1,4 @@
-file(GLOB_RECURSE CoreSources "*.h" "*.cpp")
+file(GLOB_RECURSE CoreSources CONFIGURE_DEPENDS "*.h" "*.hpp" "*.cpp")
 
 add_library(Core STATIC ${CoreSources})
 
@@ -10,7 +10,6 @@ if(CCINO_UNITY_BUILD)
 endif()
 
 target_include_directories(Core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(Core PUBLIC glm::glm)
-target_link_libraries(Core PUBLIC RHI)
+target_link_libraries(Core PUBLIC Utils RHI glm::glm)
 
 target_include_directories(Core PUBLIC ${CMAKE_SOURCE_DIR})

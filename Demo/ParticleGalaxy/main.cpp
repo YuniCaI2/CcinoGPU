@@ -7,7 +7,7 @@
 // 操作: 左键按住 黑洞漩涡 | 右键 冲击波 | 滚轮 缩放 | 1-4 / Tab 切换吸引子 | Space 中心爆发 | 上/下 曝光 | R 重置 | Esc 退出
 #include "Context/CcinoContext.h"
 #include "Core/Buffer.h"
-#include "Core/CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "Core/Texture2D.h"
 #include "RG/RenderGraph.h"
 

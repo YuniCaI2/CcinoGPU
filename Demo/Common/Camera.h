@@ -1,5 +1,5 @@
 #pragma once
-#include "Core/CcinoType.h"
+#include "Utils/CcinoType.h"
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_mouse.h>

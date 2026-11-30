@@ -13,7 +13,7 @@
 namespace {
     // 场景代码写到临时文件里解析, 不放进工程源码: GeneratorMain 不会把它们当成真实 Pass, 失败的场景也不会阻断构建
     const char* kScenarioSource = R"(
-#include "Core/CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "RG/RenderGraph.h"
 
 namespace {
@@ -133,7 +133,7 @@ void BuildRecursiveScenarioPasses() {
 
     // 5. 自递归: GLSL 本身不允许递归, 生成器应当报错退出, 而不是无限递归
     const char* kSelfRecursionSource = R"(
-#include "Core/CcinoType.h"
+#include "Utils/CcinoType.h"
 #include "RG/RenderGraph.h"
 
 namespace {

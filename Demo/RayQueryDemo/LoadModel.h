@@ -1,8 +1,8 @@
 #pragma once
 #include "Buffer.h"
 #include "CcinoContext.h"
-#include "Flags.h"
-#include "RefCounted.hpp"
+#include "Utils/Flags.h"
+#include "Utils/RefCounted.hpp"
 #include "Texture2D.h"
 #include <array>
 #include <cstdint>
