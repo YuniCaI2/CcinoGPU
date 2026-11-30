@@ -6,6 +6,7 @@
 #include "Utils/CcinoType.h"
 #include "Core/Texture2D.h"
 #include "Pass.h"
+#include "RG/BasicPasses/FullScreenPass.h"
 #include "RG/RenderGraph.h"
 #include "Utils/RefCounted.hpp"
 #include "Viewer.h"
@@ -132,18 +133,7 @@ int RunDemo() {
         Ccino::Vec3 planeNormal(0.0f, 1.0f, 0.0f);
         Ccino::Vec3 lightDir = Ccino::Normalize(Ccino::Vec3(0.4f, 0.8f, 0.5f));
 
-        auto vs = []() {
-            Ccino::Vec2 pos(-1.0f, -1.0f);
-            if (Ccino::VertexIndex == 1) {
-                pos = Ccino::Vec2(3.0f, -1.0f);
-            }
-            if (Ccino::VertexIndex == 2) {
-                pos = Ccino::Vec2(-1.0f, 3.0f);
-            }
-            Ccino::Position = Ccino::Vec4(pos, 0.0f, 1.0f);
-        };
-
-        auto fs = [=](Ccino::Vec4& color) {
+        auto fs = [=](const Ccino::Vec2&, Ccino::Vec4& color) {
             Ccino::Vec2 ndc(Ccino::FragCoord.x / width * 2.0f - 1.0f, Ccino::FragCoord.y / height * 2.0f - 1.0f);
             Ccino::Vec4 worldH = invViewProj * Ccino::Vec4(ndc, 1.0f, 1.0f);
             Ccino::Vec3 dir = Ccino::Normalize(Ccino::Vec3(worldH.x, worldH.y, worldH.z) / worldH.w - cameraPos);
@@ -174,11 +164,10 @@ int RunDemo() {
 
         auto renderTarget = rg.RTView(targetRID, pass, Ccino::LoadOp::Clear, kClearColor);
         auto depthRT = rg.RTView(depthRID, pass, Ccino::LoadOp::Clear, Ccino::ClearDepthStencil{1.0f, 0});
-        rg.AddVSAndFS<"Checker">(vs, fs, Ccino::GraphicsSetting{
-            .drawCounts = 3,
-            .depthTestEnable = true,
-            .depthWriteEnable = true,
-        }, {renderTarget}, &depthRT);
+        auto groundSetting = Ccino::Pass::FullScreenSetting();
+        groundSetting.depthTestEnable = true;
+        groundSetting.depthWriteEnable = true;
+        rg.AddVSAndFS<"Checker">(Ccino::Pass::FullSreenVS, fs, groundSetting, {renderTarget}, &depthRT);
     });
     builder->AddPass<"CubeScenePass">([&](Ccino::RGBuilder& rg, RID& pass) {
         auto mvp = camera.ViewProj();

@@ -9,6 +9,7 @@
 #include "Core/Buffer.h"
 #include "Utils/CcinoType.h"
 #include "Core/Texture2D.h"
+#include "RG/BasicPasses/FullScreenPass.h"
 #include "RG/RenderGraph.h"
 #include "Demo/Common/Camera.h"
 #include "Demo/RayQueryDemo/LoadModel.h"
@@ -257,20 +258,6 @@ namespace {
             uint32_t maxSppCount = kMaxSpp;
             int maxBounce = kMaxBounce;
 
-            auto vs = [](Ccino::Vec2& uv) {
-                Ccino::Vec2 pos(-1.0f, -1.0f);
-                uv = Ccino::Vec2(0.0f, 0.0f);
-                if (Ccino::VertexIndex == 1) {
-                    pos = Ccino::Vec2(3.0f, -1.0f);
-                    uv = Ccino::Vec2(2.0f, 0.0f);
-                }
-                if (Ccino::VertexIndex == 2) {
-                    pos = Ccino::Vec2(-1.0f, 3.0f);
-                    uv = Ccino::Vec2(0.0f, 2.0f);
-                }
-                Ccino::Position = Ccino::Vec4(pos, 0.0f, 1.0f);
-            };
-
             auto fs = [=](const Ccino::Vec2& uv, Ccino::Vec4& outColor) {
                 // 达到目标 SPP 后输出 alpha = 0, Alpha 混合保持 accumTarget 不变并跳过光追
                 if (frameSampleIdx == 0u || frameSampleIdx > maxSppCount) {
@@ -437,26 +424,12 @@ namespace {
                 clearAccumThisFrame ? Ccino::LoadOp::Clear : Ccino::LoadOp::Load,
                 kClearBlack);
             rg.AddVSAndFS<"PBR">(
-                vs, fs,
-                Ccino::GraphicsSetting{.drawCounts = 3, .blendMode = Ccino::BlendMode::Alpha},
+                Ccino::Pass::FullSreenVS, fs,
+                Ccino::Pass::FullScreenSetting(Ccino::BlendMode::Alpha),
                 {accumView});
         }).AddPass<"RayQueryToneMapPass">([&](Ccino::RGBuilder& rg, RID& passRID) {
             // 6. Pass 2: 采样线性 HDR 累积缓冲, ACES 色调映射到 RGBA8_sRGB
             auto accumTex = rg.Sample<Ccino::ViewType::Float>(accumRID, passRID);
-
-            auto vs = [](Ccino::Vec2& uv) {
-                Ccino::Vec2 pos(-1.0f, -1.0f);
-                uv = Ccino::Vec2(0.0f, 0.0f);
-                if (Ccino::VertexIndex == 1) {
-                    pos = Ccino::Vec2(3.0f, -1.0f);
-                    uv = Ccino::Vec2(2.0f, 0.0f);
-                }
-                if (Ccino::VertexIndex == 2) {
-                    pos = Ccino::Vec2(-1.0f, 3.0f);
-                    uv = Ccino::Vec2(0.0f, 2.0f);
-                }
-                Ccino::Position = Ccino::Vec4(pos, 0.0f, 1.0f);
-            };
 
             auto fs = [=](const Ccino::Vec2& uv, Ccino::Vec4& outColor) {
                 Ccino::Vec3 hdrColor = Ccino::Vec3(accumTex.Sample(uv, Ccino::SamplerType::NEAREST_CLAMP_TO_EDGE, 0.0f));
@@ -464,7 +437,7 @@ namespace {
             };
 
             auto presentView = rg.RTView(targetRID, passRID, Ccino::LoadOp::DontCare);
-            rg.AddVSAndFS<"ACES">(vs, fs, Ccino::GraphicsSetting{.drawCounts = 3}, {presentView});
+            rg.AddVSAndFS<"ACES">(Ccino::Pass::FullSreenVS, fs, Ccino::Pass::FullScreenSetting(), {presentView});
         });
 
         uint64_t frameCount = 0;

@@ -80,10 +80,11 @@ namespace {
             const auto* csLambda      = result.Nodes.getNodeAs<clang::LambdaExpr>("csLambda");
             const auto* addPassMethod = result.Nodes.getNodeAs<clang::CXXMethodDecl>("addPassMethod");
             const auto* addCSMethod   = result.Nodes.getNodeAs<clang::CXXMethodDecl>("addCSMethod");
-            if (!csLambda || !addPassMethod || !addCSMethod) return;
+            const auto* addCSCall     = result.Nodes.getNodeAs<clang::CXXMemberCallExpr>("addCSCall");
+            if (!csLambda || !addPassMethod || !addCSMethod || !addCSCall) return;
 
-            //需要保证Lambda定义的文件在主要文件中
-            if (!result.SourceManager->isWrittenInMainFile(csLambda->getBeginLoc())) {
+            //需要保证 AddCS 调用点在主要文件中 (允许复用的 Lambda 定义在头文件中)
+            if (!result.SourceManager->isWrittenInMainFile(addCSCall->getBeginLoc())) {
                 return;
             }
 
@@ -133,18 +134,15 @@ namespace {
         void run(const clang::ast_matchers::MatchFinder::MatchResult& result) override {
             if (!result.Context) return;
 
-            const auto* vsLambda      = result.Nodes.getNodeAs<clang::LambdaExpr>("vsLambda");
-            const auto* fsLambda      = result.Nodes.getNodeAs<clang::LambdaExpr>("fsLambda");
-            const auto* addPassMethod = result.Nodes.getNodeAs<clang::CXXMethodDecl>("addPassMethod");
-            const auto* addVSAndFSMethod   = result.Nodes.getNodeAs<clang::CXXMethodDecl>("addVSAndFSMethod");
-            if (!vsLambda || !fsLambda || !addPassMethod || !addVSAndFSMethod) return;
+            const auto* vsLambda         = result.Nodes.getNodeAs<clang::LambdaExpr>("vsLambda");
+            const auto* fsLambda         = result.Nodes.getNodeAs<clang::LambdaExpr>("fsLambda");
+            const auto* addPassMethod    = result.Nodes.getNodeAs<clang::CXXMethodDecl>("addPassMethod");
+            const auto* addVSAndFSMethod = result.Nodes.getNodeAs<clang::CXXMethodDecl>("addVSAndFSMethod");
+            const auto* addVSAndFSCall   = result.Nodes.getNodeAs<clang::CXXMemberCallExpr>("addVSAndFSCall");
+            if (!vsLambda || !fsLambda || !addPassMethod || !addVSAndFSMethod || !addVSAndFSCall) return;
 
-            //需要保证Lambda定义的文件在主要文件中
-            if (!result.SourceManager->isWrittenInMainFile(vsLambda->getBeginLoc())) {
-                return;
-            }
-
-            if (!result.SourceManager->isWrittenInMainFile(fsLambda->getBeginLoc())) {
+            //需要保证 AddVSAndFS 调用点在主要文件中 (允许复用的 VS/FS Lambda 定义在头文件中)
+            if (!result.SourceManager->isWrittenInMainFile(addVSAndFSCall->getBeginLoc())) {
                 return;
             }
 
@@ -327,7 +325,7 @@ namespace Ccino
                     ignoringImplicit(lambdaExpr().bind("csLambda")), //直接塞进来一个Lambda
                     ignoringImplicit(declRefExpr(to(varDecl(hasInitializer(ignoringImplicit(lambdaExpr().bind("csLambda"))))))) //赋值变量表达式 ，从变量引用表达式到变量声明的位置然后得到它的初始化逻辑然后蜕壳得到Lambda
                 ))
-            );
+            ).bind("addCSCall");
 
             auto vsAndFsMatcher = cxxMemberCallExpr(
                 callee(cxxMethodDecl(hasName("AddVSAndFS"), ofClass(hasName("RGBuilder"))).bind("addVSAndFSMethod")),
@@ -342,7 +340,7 @@ namespace Ccino
                     ignoringImplicit(lambdaExpr().bind("fsLambda")), //直接塞进来一个Lambda
                     ignoringImplicit(declRefExpr(to(varDecl(hasInitializer(ignoringImplicit(lambdaExpr().bind("fsLambda"))))))) //赋值变量表达式 ，从变量引用表达式到变量声明的位置然后得到它的初始化逻辑然后蜕壳得到Lambda
                 ))
-            );
+            ).bind("addVSAndFSCall");
 
             finder.addMatcher(csCallMatcher, &collector);
             finder.addMatcher(vsAndFsMatcher, &graphicsCollector);

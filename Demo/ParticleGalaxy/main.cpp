@@ -9,6 +9,7 @@
 #include "Core/Buffer.h"
 #include "Utils/CcinoType.h"
 #include "Core/Texture2D.h"
+#include "RG/BasicPasses/FullScreenPass.h"
 #include "RG/RenderGraph.h"
 
 #include <SDL3/SDL_events.h>
@@ -360,23 +361,13 @@ namespace {
             // Alpha 混合画黑色: dst = dst * (1 - fade), 按时间衰减和帧率无关
             float fade = 1.0f - std::exp(-state.dt * 7.0f);
 
-            auto vs = []() {
-                Ccino::Vec2 pos = Ccino::Vec2(-1.0f, -1.0f);
-                if (Ccino::VertexIndex == 1) {
-                    pos = Ccino::Vec2(3.0f, -1.0f);
-                }
-                if (Ccino::VertexIndex == 2) {
-                    pos = Ccino::Vec2(-1.0f, 3.0f);
-                }
-                Ccino::Position = Ccino::Vec4(pos, 0.0f, 1.0f);
-            };
-            auto fs = [fade](Ccino::Vec4& outColor) {
+            auto fs = [fade](const Ccino::Vec2&, Ccino::Vec4& outColor) {
                 outColor = Ccino::Vec4(0.0f, 0.0f, 0.0f, fade);
             };
 
             auto target = rg.RTView(hdrRID, passRID, state.hdrReady ? Ccino::LoadOp::Load : Ccino::LoadOp::Clear, kBlack);
             state.hdrReady = true;
-            rg.AddVSAndFS<"Fade">(vs, fs, Ccino::GraphicsSetting{.drawCounts = 3, .blendMode = Ccino::BlendMode::Alpha}, {target});
+            rg.AddVSAndFS<"Fade">(Ccino::Pass::FullSreenVS, fs, Ccino::Pass::FullScreenSetting(Ccino::BlendMode::Alpha), {target});
         }).AddPass<"ParticleDrawPass">([&](Ccino::RGBuilder& rg, RID& passRID) {
             auto particles = rg.Read<Particle>(particleRID, passRID);
             Ccino::Mat4 viewProj = state.viewProj;
@@ -443,17 +434,6 @@ namespace {
             float bloomStrength = 0.55f;
             float bloomRadius = 18.0f;
 
-            auto vs = [](Ccino::Vec2& uv) {
-                Ccino::Vec2 pos = Ccino::Vec2(-1.0f, -1.0f);
-                if (Ccino::VertexIndex == 1) {
-                    pos = Ccino::Vec2(3.0f, -1.0f);
-                }
-                if (Ccino::VertexIndex == 2) {
-                    pos = Ccino::Vec2(-1.0f, 3.0f);
-                }
-                uv = pos * 0.5f + 0.5f;
-                Ccino::Position = Ccino::Vec4(pos, 0.0f, 1.0f);
-            };
             auto fs = [hdrTex, texel, exposure, bloomStrength, bloomRadius](const Ccino::Vec2& uv, Ccino::Vec4& outColor) {
                 Ccino::Vec3 base = Ccino::Vec3(hdrTex.Sample(uv, Ccino::SamplerType::LINEAR_CLAMP_TO_EDGE, 0.0f));
 
@@ -481,7 +461,7 @@ namespace {
             };
 
             auto target = rg.RTView(presentRID, passRID, Ccino::LoadOp::DontCare);
-            rg.AddVSAndFS<"ACES">(vs, fs, Ccino::GraphicsSetting{.drawCounts = 3}, {target});
+            rg.AddVSAndFS<"ACES">(Ccino::Pass::FullSreenVS, fs, Ccino::Pass::FullScreenSetting(), {target});
         });
 
         std::cout << "ParticleGalaxy: " << kParticleCount << " particles\n"
