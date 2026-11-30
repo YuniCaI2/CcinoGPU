@@ -521,6 +521,7 @@ namespace {
                 const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
                 ImGui::Text("FPS: %f", frameCount / seconds);
                 ImGui::End();
+
             }
         });
 

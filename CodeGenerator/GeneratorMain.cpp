@@ -92,38 +92,6 @@ int main() {
             }
         }
 
-        //这里增加变体的支持 Start
-        //使用一个Lambda 统一处理cs ps vs
-        auto processVariantSpvPath = [&](Ccino::ShaderType shaderType, const std::string& passName, const std::string& variantName) -> std::filesystem::path {
-            std::string tail = passName + "_" + variantName;
-            if (shaderType == Ccino::ShaderType::Compute) {
-                tail += ".cs.spv";
-            } else if (shaderType == Ccino::ShaderType::Fragment) {
-                tail += ".fs.spv";
-            } else {
-                tail += ".vs.spv";
-            }
-            return shaderDir / tail;
-        };
-
-        auto processVariants = [&](std::unordered_map<std::string, Ccino::ShaderVariant>& variants,
-                                   Ccino::ShaderType shaderType) {
-            for (auto& [variantName, variant] : variants) {
-                if (!compileStage(shaderIR.passName + "_" + variantName, variant.code, shaderType,
-                                  processVariantSpvPath(shaderType, shaderIR.passName, variantName),
-                                  variant.spvPath, variant.size)) {
-                    return false;
-                }
-            }
-            return true;
-        };
-
-        if (!processVariants(shaderIR.variantCS, Ccino::ShaderType::Compute) ||
-            !processVariants(shaderIR.variantVS, Ccino::ShaderType::Vertex) ||
-            !processVariants(shaderIR.variantFS, Ccino::ShaderType::Fragment)) {
-            return 1;
-        }
-        //这里增加变体的支持 End
 
         std::cout << " GLSL Compiling : " << shaderIR.passName << std::endl;
 
