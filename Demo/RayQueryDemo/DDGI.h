@@ -89,6 +89,16 @@ namespace DDGI {
         float distanceSqure;
     };
 
+    struct GBufferParams {
+        Ccino::Mat4 viewProj;
+        Ccino::Mat4 invViewProj;
+        Ccino::Vec3 camPos;
+        uint32_t width;
+        uint32_t height;
+        uint32_t meshCount;
+        uint32_t lightCount;
+    };
+
     struct GBuffer {
         uint32_t width{};
         uint32_t height{};

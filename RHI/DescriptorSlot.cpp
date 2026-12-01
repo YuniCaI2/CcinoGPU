@@ -169,15 +169,16 @@ namespace Ccino::RHI {
         offsets.reserve(layout.size());
         uint32_t currentOffset = 0;
 
-        //按声明顺序排布: 先对齐到成员的基础对齐, 再加上成员大小
-        for (const auto& [name, uniformType, dim] : layout) {
-            const UniformTypeInfo info = GetUniformTypeInfo(uniformType);
+        //按声明顺序排布 (GL_EXT_scalar_block_layout): 先对齐到成员的基础标量对齐, 数组按 stride * (N - 1) + size 推进
+        for (const auto& [name, uniformType, dim, explicitInfo] : layout) {
+            const UniformTypeInfo info = ResolveUniformTypeInfo(uniformType, explicitInfo);
             const uint32_t count = std::max(1u, dim);
+            const uint32_t stride = GetScalarArrayStride(info);
             currentOffset = AlignUp(currentOffset, info.alignment);
-            if (!offsets.emplace(name, UniformOffset{currentOffset, uniformType, count}).second) {
+            if (!offsets.emplace(name, UniformOffset{currentOffset, uniformType, count, info}).second) {
                 throw std::runtime_error("Duplicate field name in descriptor slot layout: " + name);
             }
-            currentOffset += info.size * count;
+            currentOffset += stride * (count - 1) + info.size;
         }
 
         //块整体按8 字节对齐, 尾部补齐
@@ -215,7 +216,7 @@ namespace Ccino::RHI {
         }
 
         const uint64_t address = m_context->GetBufferBDA(rid);
-        const uint32_t elemOffset = field.offset + arrayIndex * GetUniformTypeInfo(field.uniformDataType).size;
+        const uint32_t elemOffset = field.offset + arrayIndex * GetScalarArrayStride(field.uniformTypeInfo);
         WriteParam(m_uniformData.data() + elemOffset, address);
         MarkDirty();
         return *this;
@@ -231,7 +232,7 @@ namespace Ccino::RHI {
         }
 
         const uint64_t address = m_context->GetASAddress(rid);
-        const uint32_t elemOffset = field.offset + arrayIndex * GetUniformTypeInfo(field.uniformDataType).size;
+        const uint32_t elemOffset = field.offset + arrayIndex * GetScalarArrayStride(field.uniformTypeInfo);
         WriteParam(m_uniformData.data() + elemOffset, address);
         MarkDirty();
         return *this;
@@ -245,7 +246,7 @@ namespace Ccino::RHI {
         if (arrayIndex >= std::max(1u, field.dimension)) {
             throw std::out_of_range("Sampler array index out of range: " + name);
         }
-        const uint32_t elemOffset = field.offset + arrayIndex * GetUniformTypeInfo(field.uniformDataType).size;
+        const uint32_t elemOffset = field.offset + arrayIndex * GetScalarArrayStride(field.uniformTypeInfo);
         WriteParam(m_uniformData.data() + elemOffset, m_slotContext->GetSamplerIndex(type));
         MarkDirty();
         return *this;
@@ -286,7 +287,7 @@ namespace Ccino::RHI {
         }
         m_boundTextures[boundKey] = BoundTexture{storage, imageView};
 
-        const uint32_t elemOffset = field.offset + arrayIndex * GetUniformTypeInfo(field.uniformDataType).size;
+        const uint32_t elemOffset = field.offset + arrayIndex * GetScalarArrayStride(field.uniformTypeInfo);
         WriteParam(m_uniformData.data() + elemOffset, index);
         MarkDirty();
         return *this;

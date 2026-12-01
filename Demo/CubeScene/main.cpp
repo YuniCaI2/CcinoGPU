@@ -34,6 +34,17 @@ constexpr uint32_t kWidth = 800;
 constexpr uint32_t kHeight = 600;
 constexpr Ccino::ClearColor kClearColor{{0.1f, 0.1f, 0.1f, 1.0f}};
 
+struct GroundPlaneParams {
+    Ccino::Mat4 viewProj;
+    Ccino::Mat4 invViewProj;
+    Ccino::Vec3 cameraPos;
+    float width;
+    Ccino::Vec3 planePoint;
+    float height;
+    Ccino::Vec3 planeNormal;
+    Ccino::Vec3 lightDir;
+};
+
 int RunDemo() {
     Ccino::Context ctx;
     RHISettings settings{};
@@ -124,36 +135,39 @@ int RunDemo() {
     };
     // 立方体底面在 y = -0.5. 先铺满屏幕的三角形, 片元里用相机射线和这个平面求交, 交点可以超出远平面
     builder->AddPass<"GroundPlanePass">([&](Ccino::RGBuilder& rg, RID& pass) {
-        float width = static_cast<float>(kWidth);
-        float height = static_cast<float>(kHeight);
-        auto viewProj = camera.ViewProj();
-        auto invViewProj = glm::inverse(viewProj);
-        auto cameraPos = camera.Position();
-        Ccino::Vec3 planePoint(0.0f, -0.5f, 0.0f);
-        Ccino::Vec3 planeNormal(0.0f, 1.0f, 0.0f);
-        Ccino::Vec3 lightDir = Ccino::Normalize(Ccino::Vec3(0.4f, 0.8f, 0.5f));
+        const auto viewProj = camera.ViewProj();
+        GroundPlaneParams params{
+            .viewProj = viewProj,
+            .invViewProj = glm::inverse(viewProj),
+            .cameraPos = camera.Position(),
+            .width = static_cast<float>(kWidth),
+            .planePoint = Ccino::Vec3(0.0f, -0.5f, 0.0f),
+            .height = static_cast<float>(kHeight),
+            .planeNormal = Ccino::Vec3(0.0f, 1.0f, 0.0f),
+            .lightDir = Ccino::Normalize(Ccino::Vec3(0.4f, 0.8f, 0.5f)),
+        };
 
-        auto fs = [=](const Ccino::Vec2&, Ccino::Vec4& color) {
-            Ccino::Vec2 ndc(Ccino::FragCoord.x / width * 2.0f - 1.0f, Ccino::FragCoord.y / height * 2.0f - 1.0f);
-            Ccino::Vec4 worldH = invViewProj * Ccino::Vec4(ndc, 1.0f, 1.0f);
-            Ccino::Vec3 dir = Ccino::Normalize(Ccino::Vec3(worldH.x, worldH.y, worldH.z) / worldH.w - cameraPos);
-            float denom = Ccino::Dot(dir, planeNormal);
+        auto fs = [params](const Ccino::Vec2&, Ccino::Vec4& color) {
+            Ccino::Vec2 ndc(Ccino::FragCoord.x / params.width * 2.0f - 1.0f, Ccino::FragCoord.y / params.height * 2.0f - 1.0f);
+            Ccino::Vec4 worldH = params.invViewProj * Ccino::Vec4(ndc, 1.0f, 1.0f);
+            Ccino::Vec3 dir = Ccino::Normalize(Ccino::Vec3(worldH.x, worldH.y, worldH.z) / worldH.w - params.cameraPos);
+            float denom = Ccino::Dot(dir, params.planeNormal);
             float t = 0.0f;
             if (Ccino::Abs(denom) > 0.000001f) {
-                t = Ccino::Dot(planePoint - cameraPos, planeNormal) / denom;
+                t = Ccino::Dot(params.planePoint - params.cameraPos, params.planeNormal) / denom;
             }
             if (t > 0.0f) {
-                Ccino::Vec3 p = cameraPos + dir * t;
+                Ccino::Vec3 p = params.cameraPos + dir * t;
                 float cell = Ccino::Floor(p.x * 2.0f) + Ccino::Floor(p.z * 2.0f);
                 Ccino::Vec3 ground(0.62f, 0.63f, 0.64f);
                 if (Ccino::Mod(cell, 2.0f) < 1.0f) {
                     ground = Ccino::Vec3(0.32f, 0.34f, 0.36f);
                 }
-                float shade = Ccino::Max(Ccino::Dot(planeNormal, lightDir), 0.15f);
+                float shade = Ccino::Max(Ccino::Dot(params.planeNormal, params.lightDir), 0.15f);
                 float fade = Ccino::SmoothStep(8.0f, 40.0f, t);
                 ground = Ccino::Mix(ground * shade, Ccino::Vec3(0.1f, 0.1f, 0.1f), fade);
                 color = Ccino::Vec4(ground, 1.0f);
-                Ccino::Vec4 clip = viewProj * Ccino::Vec4(p, 1.0f);
+                Ccino::Vec4 clip = params.viewProj * Ccino::Vec4(p, 1.0f);
                 // 略推远, 和底面共面时立方体仍然盖住接触边
                 Ccino::FragDepth = Ccino::Min(clip.z / clip.w + 0.00015f, 1.0f);
             } else {

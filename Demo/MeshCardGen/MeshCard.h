@@ -70,6 +70,13 @@ namespace MeshCardGen {
         float minOuterClusterCoverage;
     };
 
+    struct GenLimitsGPU {
+        uint32_t maxTotalSurfels;
+        uint32_t maxCardsPerDir;
+        uint32_t maxTotalCards;
+        uint32_t invalidCluster;
+    };
+
     struct SurfelGPU {
         Ccino::Vec3 worldPos;
         float coverage;

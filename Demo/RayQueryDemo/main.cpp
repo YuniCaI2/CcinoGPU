@@ -31,8 +31,8 @@
 namespace {
     constexpr uint32_t kWidth = 960;
     constexpr uint32_t kHeight = 600;
-    constexpr uint32_t kMaxSpp = 2048;
-    constexpr int kMaxBounce = 6;
+    constexpr uint32_t kMaxSpp = 2048 * 4;
+    constexpr int kMaxBounce = 12;
     constexpr Ccino::ClearColor kClearBlack{{0.0f, 0.0f, 0.0f, 0.0f}};
 
     struct PositionVertex {
@@ -45,6 +45,32 @@ namespace {
 
     struct IndexElem {
         uint32_t value;
+    };
+
+    struct PathTraceParams {
+        Ccino::Vec3 camPos;
+        float aspect;
+        Ccino::Vec3 camForward;
+        uint32_t frameSampleIdx;
+        Ccino::Vec3 camRight;
+        uint32_t maxSppCount;
+        Ccino::Vec3 camUp;
+        int maxBounce;
+        Ccino::Vec2 invResolution;
+    };
+
+    struct HelmetMeshParams {
+        Ccino::Mat3 normalMat;
+        uint32_t posBaseFloats;
+        uint32_t posStrideFloats;
+        uint32_t normBaseFloats;
+        uint32_t normStrideFloats;
+        uint32_t uvBaseFloats;
+        uint32_t uvStrideFloats;
+        Ccino::Vec3 baseColorFactor;
+        float roughnessFactor;
+        Ccino::Vec3 emissiveFactor;
+        float metallicFactor;
     };
 
     int RunDemo(uint64_t maxFrames) {
@@ -221,17 +247,19 @@ namespace {
         RID mrTexRID        = builder->CreateExternalTexture2D(mrTexture);
         RID emissiveTexRID  = builder->CreateExternalTexture2D(emissiveTexture);
 
-        const uint32_t posBaseFloats    = static_cast<uint32_t>(posView[2]) / 4u;
-        const uint32_t posStrideFloats  = static_cast<uint32_t>(posView[1]) / 4u;
-        const uint32_t normBaseFloats   = static_cast<uint32_t>(normView[2]) / 4u;
-        const uint32_t normStrideFloats = static_cast<uint32_t>(normView[1]) / 4u;
-        const uint32_t uvBaseFloats     = static_cast<uint32_t>(uvView[2]) / 4u;
-        const uint32_t uvStrideFloats   = static_cast<uint32_t>(uvView[1]) / 4u;
-
-        const Ccino::Vec3 baseColorFactor(helmetMesh.baseColorFactor);
-        const float roughnessFactor = helmetMesh.roughnessFactor;
-        const float metallicFactor  = helmetMesh.metallicFactor;
-        const Ccino::Vec3 emissiveFactor = helmetMesh.emissiveFactor;
+        const HelmetMeshParams helmetParams{
+            .normalMat = helmetNormalMat,
+            .posBaseFloats = static_cast<uint32_t>(posView[2]) / 4u,
+            .posStrideFloats = static_cast<uint32_t>(posView[1]) / 4u,
+            .normBaseFloats = static_cast<uint32_t>(normView[2]) / 4u,
+            .normStrideFloats = static_cast<uint32_t>(normView[1]) / 4u,
+            .uvBaseFloats = static_cast<uint32_t>(uvView[2]) / 4u,
+            .uvStrideFloats = static_cast<uint32_t>(uvView[1]) / 4u,
+            .baseColorFactor = Ccino::Vec3(helmetMesh.baseColorFactor),
+            .roughnessFactor = helmetMesh.roughnessFactor,
+            .emissiveFactor = helmetMesh.emissiveFactor,
+            .metallicFactor = helmetMesh.metallicFactor,
+        };
 
         const auto start = std::chrono::steady_clock::now();
 
@@ -245,22 +273,27 @@ namespace {
             auto mrTex        = rg.Sample<Ccino::ViewType::Float>(mrTexRID, passRID);
             auto emissiveTex  = rg.Sample<Ccino::ViewType::Float>(emissiveTexRID, passRID);
 
-            const Ccino::Vec3 camPos = camera.Position();
             const Ccino::Vec3 camForward = camera.LookAt();
             const Ccino::Vec3 worldUp(0.0f, 1.0f, 0.0f);
             const Ccino::Vec3 camRight = glm::normalize(glm::cross(camForward, worldUp));
             const Ccino::Vec3 camUp = glm::normalize(glm::cross(camRight, camForward));
-            const float aspect = curHeight > 0 ? static_cast<float>(curWidth) / static_cast<float>(curHeight) : 1.0f;
-            const Ccino::Vec2 invResolution(
-                curWidth > 0 ? 1.0f / static_cast<float>(curWidth) : 0.0f,
-                curHeight > 0 ? 1.0f / static_cast<float>(curHeight) : 0.0f);
-            uint32_t frameSampleIdx = sampleIndex;
-            uint32_t maxSppCount = kMaxSpp;
-            int maxBounce = kMaxBounce;
+            const PathTraceParams ptParams{
+                .camPos = camera.Position(),
+                .aspect = curHeight > 0 ? static_cast<float>(curWidth) / static_cast<float>(curHeight) : 1.0f,
+                .camForward = camForward,
+                .frameSampleIdx = sampleIndex,
+                .camRight = camRight,
+                .maxSppCount = kMaxSpp,
+                .camUp = camUp,
+                .maxBounce = kMaxBounce,
+                .invResolution = Ccino::Vec2(
+                    curWidth > 0 ? 1.0f / static_cast<float>(curWidth) : 0.0f,
+                    curHeight > 0 ? 1.0f / static_cast<float>(curHeight) : 0.0f),
+            };
 
-            auto fs = [=](const Ccino::Vec2& uv, Ccino::Vec4& outColor) {
+            auto fs = [sceneAS, vb, ib, baseColorTex, normalTex, mrTex, emissiveTex, ptParams, helmetParams](const Ccino::Vec2& uv, Ccino::Vec4& outColor) {
                 // 达到目标 SPP 后输出 alpha = 0, Alpha 混合保持 accumTarget 不变并跳过光追
-                if (frameSampleIdx == 0u || frameSampleIdx > maxSppCount) {
+                if (ptParams.frameSampleIdx == 0u || ptParams.frameSampleIdx > ptParams.maxSppCount) {
                     outColor = Ccino::Vec4(0.0f, 0.0f, 0.0f, 0.0f);
                     return;
                 }
@@ -268,25 +301,25 @@ namespace {
                 // 每像素每帧独立的 PCG 随机数种子
                 uint32_t px = uint32_t(Ccino::FragCoord.x);
                 uint32_t py = uint32_t(Ccino::FragCoord.y);
-                uint32_t rngState = PBR::PCGHash(px * 1973u + py * 9277u + frameSampleIdx * 26699u + 17u);
+                uint32_t rngState = PBR::PCGHash(px * 1973u + py * 9277u + ptParams.frameSampleIdx * 26699u + 17u);
 
                 // 亚像素随机抖动 (AA)
                 float jx = PBR::NextRand(rngState) - 0.5f;
                 float jy = PBR::NextRand(rngState) - 0.5f;
-                Ccino::Vec2 jitteredUv = uv + Ccino::Vec2(jx, jy) * invResolution;
+                Ccino::Vec2 jitteredUv = uv + Ccino::Vec2(jx, jy) * ptParams.invResolution;
                 Ccino::Vec2 ndc(jitteredUv.x * 2.0f - 1.0f, 1.0f - jitteredUv.y * 2.0f);
                 float tanHalfFov = 0.55f;
 
-                Ccino::Vec3 rayOrigin = camPos;
+                Ccino::Vec3 rayOrigin = ptParams.camPos;
                 Ccino::Vec3 rayDir = Ccino::Normalize(
-                    camForward +
-                    camRight * (ndc.x * aspect * tanHalfFov) +
-                    camUp * (ndc.y * tanHalfFov));
+                    ptParams.camForward +
+                    ptParams.camRight * (ndc.x * ptParams.aspect * tanHalfFov) +
+                    ptParams.camUp * (ndc.y * tanHalfFov));
 
                 Ccino::Vec3 radiance(0.0f, 0.0f, 0.0f);
                 Ccino::Vec3 throughput(1.0f, 1.0f, 1.0f);
 
-                for (int bounce = 0; bounce < maxBounce; ++bounce) {
+                for (int bounce = 0; bounce < ptParams.maxBounce; ++bounce) {
                     Ccino::RayQueryEXT rq;
                     Ccino::RayQueryInitializeEXT(
                         rq, sceneAS,
@@ -347,40 +380,40 @@ namespace {
                         uint32_t i1 = ib[triBase + 1u].value;
                         uint32_t i2 = ib[triBase + 2u].value;
 
-                        uint32_t p0Off = posBaseFloats + i0 * posStrideFloats;
-                        uint32_t p1Off = posBaseFloats + i1 * posStrideFloats;
-                        uint32_t p2Off = posBaseFloats + i2 * posStrideFloats;
+                        uint32_t p0Off = helmetParams.posBaseFloats + i0 * helmetParams.posStrideFloats;
+                        uint32_t p1Off = helmetParams.posBaseFloats + i1 * helmetParams.posStrideFloats;
+                        uint32_t p2Off = helmetParams.posBaseFloats + i2 * helmetParams.posStrideFloats;
                         Ccino::Vec3 p0(vb[p0Off].value, vb[p0Off + 1u].value, vb[p0Off + 2u].value);
                         Ccino::Vec3 p1(vb[p1Off].value, vb[p1Off + 1u].value, vb[p1Off + 2u].value);
                         Ccino::Vec3 p2(vb[p2Off].value, vb[p2Off + 1u].value, vb[p2Off + 2u].value);
 
-                        uint32_t n0Off = normBaseFloats + i0 * normStrideFloats;
-                        uint32_t n1Off = normBaseFloats + i1 * normStrideFloats;
-                        uint32_t n2Off = normBaseFloats + i2 * normStrideFloats;
+                        uint32_t n0Off = helmetParams.normBaseFloats + i0 * helmetParams.normStrideFloats;
+                        uint32_t n1Off = helmetParams.normBaseFloats + i1 * helmetParams.normStrideFloats;
+                        uint32_t n2Off = helmetParams.normBaseFloats + i2 * helmetParams.normStrideFloats;
                         Ccino::Vec3 n0(vb[n0Off].value, vb[n0Off + 1u].value, vb[n0Off + 2u].value);
                         Ccino::Vec3 n1(vb[n1Off].value, vb[n1Off + 1u].value, vb[n1Off + 2u].value);
                         Ccino::Vec3 n2(vb[n2Off].value, vb[n2Off + 1u].value, vb[n2Off + 2u].value);
 
-                        uint32_t uv0Off = uvBaseFloats + i0 * uvStrideFloats;
-                        uint32_t uv1Off = uvBaseFloats + i1 * uvStrideFloats;
-                        uint32_t uv2Off = uvBaseFloats + i2 * uvStrideFloats;
+                        uint32_t uv0Off = helmetParams.uvBaseFloats + i0 * helmetParams.uvStrideFloats;
+                        uint32_t uv1Off = helmetParams.uvBaseFloats + i1 * helmetParams.uvStrideFloats;
+                        uint32_t uv2Off = helmetParams.uvBaseFloats + i2 * helmetParams.uvStrideFloats;
                         Ccino::Vec2 t0(vb[uv0Off].value, vb[uv0Off + 1u].value);
                         Ccino::Vec2 t1(vb[uv1Off].value, vb[uv1Off + 1u].value);
                         Ccino::Vec2 t2(vb[uv2Off].value, vb[uv2Off + 1u].value);
 
                         Ccino::Vec2 texUV = t0 * b0 + t1 * b1 + t2 * b2;
-                        Ccino::Vec3 Ninterp = Ccino::Normalize(helmetNormalMat * (n0 * b0 + n1 * b1 + n2 * b2));
+                        Ccino::Vec3 Ninterp = Ccino::Normalize(helmetParams.normalMat * (n0 * b0 + n1 * b1 + n2 * b2));
                         Ccino::Vec3 mapSample = Ccino::Vec3(normalTex.Sample(texUV, Ccino::SamplerType::LINEAR_REPEAT, 0.0f));
                         surface.normal = PBR::ApplyTangentNormalMap(
                             Ninterp, V,
-                            helmetNormalMat * (p1 - p0), helmetNormalMat * (p2 - p0),
+                            helmetParams.normalMat * (p1 - p0), helmetParams.normalMat * (p2 - p0),
                             t1 - t0, t2 - t0, mapSample);
 
                         Ccino::Vec4 mrSample = mrTex.Sample(texUV, Ccino::SamplerType::LINEAR_REPEAT, 0.0f);
-                        surface.albedo    = Ccino::Vec3(baseColorTex.Sample(texUV, Ccino::SamplerType::LINEAR_REPEAT, 0.0f)) * baseColorFactor;
-                        surface.roughness = Ccino::Clamp(mrSample.y * roughnessFactor, 0.04f, 1.0f);
-                        surface.metallic  = Ccino::Clamp(mrSample.z * metallicFactor, 0.0f, 1.0f);
-                        surface.emissive  = Ccino::Vec3(emissiveTex.Sample(texUV, Ccino::SamplerType::LINEAR_REPEAT, 0.0f)) * emissiveFactor;
+                        surface.albedo    = Ccino::Vec3(baseColorTex.Sample(texUV, Ccino::SamplerType::LINEAR_REPEAT, 0.0f)) * helmetParams.baseColorFactor;
+                        surface.roughness = Ccino::Clamp(mrSample.y * helmetParams.roughnessFactor, 0.04f, 1.0f);
+                        surface.metallic  = Ccino::Clamp(mrSample.z * helmetParams.metallicFactor, 0.0f, 1.0f);
+                        surface.emissive  = Ccino::Vec3(emissiveTex.Sample(texUV, Ccino::SamplerType::LINEAR_REPEAT, 0.0f)) * helmetParams.emissiveFactor;
                     }
 
                     // 累加物体自发光贡献 (Bounce 之间直接相加)
@@ -415,7 +448,7 @@ namespace {
                 radiance = Ccino::Min(radiance, Ccino::Vec3(20.0f, 20.0f, 20.0f));
 
                 // Alpha = 1 / N: 硬件 Alpha 混合自动计算 dst = (1/N) * curr + (1 - 1/N) * prev
-                float blendWeight = 1.0f / float(frameSampleIdx);
+                float blendWeight = 1.0f / float(ptParams.frameSampleIdx);
                 outColor = Ccino::Vec4(radiance, blendWeight);
             };
 

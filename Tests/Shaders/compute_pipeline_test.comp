@@ -1,5 +1,6 @@
 #version 460
 #extension GL_EXT_buffer_reference : require
+#extension GL_EXT_scalar_block_layout : require
 
 layout(local_size_x = 8) in;
 
@@ -7,16 +8,16 @@ layout(local_size_x = 8) in;
 //这个Shader 只用Buffer, 没有声明它们
 
 //Buffer 全部通过BDA 访问
-layout(buffer_reference, std140, buffer_reference_align = 16) readonly buffer Params {
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Params {
     uint multiplier;
 };
 
-layout(buffer_reference, std430, buffer_reference_align = 4) buffer Data {
+layout(buffer_reference, scalar, buffer_reference_align = 4) buffer Data {
     uint values[];
 };
 
-//和DescriptorSlotLayout 的字段顺序一致, 按std140 排布, Buffer 字段存的是BDA
-layout(buffer_reference, std140, buffer_reference_align = 16) readonly buffer Slot {
+//和DescriptorSlotLayout 的字段顺序一致, 按scalar 排布, Buffer 字段存的是BDA
+layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer Slot {
     Params params; //UniformDataType::Buffer
     Data data;     //UniformDataType::Buffer
 };

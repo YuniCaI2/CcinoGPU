@@ -213,6 +213,13 @@ namespace MeshCardGen {
         RID tlasRID     = m_genBuilder->CreateExternalTLAS(tlas);
         auto [basisRID, hemiRID, paramsRID, surfelsRID, cardsRID, countersRID] = m_genBuilder->CreateExternalBuffers(m_basisBuf, m_hemiBuf, m_paramsBuf, m_surfelsBuf, m_cardsBuf, m_countersBuf);
 
+        const GenLimitsGPU limits{
+            .maxTotalSurfels = kMaxTotalSurfels,
+            .maxCardsPerDir  = kMaxCardsPerDir,
+            .maxTotalCards   = kMaxTotalCards,
+            .invalidCluster  = kInvalidClusterId,
+        };
+
         // =========================================================================
         // Pass 1: 体素化 + RayQuery 求交 + 半球可见性 -> 生成 Surfel
         // 对应 UE GenerateSurfelsForDirection + ComputeSurfelVisibility
@@ -228,10 +235,7 @@ namespace MeshCardGen {
             auto surfels  = rg.ReadWrite<SurfelGPU>(surfelsRID, pass);
             auto counters = rg.ReadWrite<CounterElem>(countersRID, pass);
 
-            uint32_t maxTotalSurfels = kMaxTotalSurfels;
-            uint32_t invalidCluster  = kInvalidClusterId;
-
-            rg.AddCS<Ccino::ThreadGroupSize{8, 8, 1}, "Voxelize">([=]() {
+            rg.AddCS<Ccino::ThreadGroupSize{8, 8, 1}, "Voxelize">([sceneAS, vb, ib, bases, hemiRays, params, surfels, counters, limits]() {
                 uint32_t coordX = Ccino::ComputeGlobalID.x;
                 uint32_t coordY = Ccino::ComputeGlobalID.y;
                 uint32_t dir    = Ccino::ComputeGlobalID.z;
@@ -379,7 +383,7 @@ namespace MeshCardGen {
                                    && (float(numBackFaceHits) > 0.2f * float(numVisRays));
                     if (!insideGeom) {
                         uint32_t slot = Ccino::AtomicAdd(counters[6].value, uint32_t(1));
-                        if (slot < maxTotalSurfels) {
+                        if (slot < limits.maxTotalSurfels) {
                             Ccino::AtomicAdd(counters[dir].value, uint32_t(1));
                             float visibility = visibilitySum / float(numVisRays);
                             float coverage = float(layerCount[k]) / float(numSamples);
@@ -396,7 +400,7 @@ namespace MeshCardGen {
                             outSurfel.minRayZ = layerMinRayZ[k];
                             outSurfel.dirIndex = dir;
                             outSurfel.valid = 1u;
-                            outSurfel.clusterId = invalidCluster;
+                            outSurfel.clusterId = limits.invalidCluster;
                             outSurfel.visibility = visibility;
                             surfels[slot] = outSurfel;
                         }
@@ -416,18 +420,13 @@ namespace MeshCardGen {
             auto cards    = rg.ReadWrite<MeshCardGPU>(cardsRID, pass);
             auto counters = rg.ReadWrite<CounterElem>(countersRID, pass);
 
-            uint32_t maxTotalSurfels = kMaxTotalSurfels;
-            uint32_t maxCardsPerDir  = kMaxCardsPerDir;
-            uint32_t maxTotalCards   = kMaxTotalCards;
-            uint32_t invalidCluster  = kInvalidClusterId;
-
-            rg.AddCS<Ccino::ThreadGroupSize{6, 1, 1}, "Cluster">([=]() {
+            rg.AddCS<Ccino::ThreadGroupSize{6, 1, 1}, "Cluster">([bases, params, surfels, cards, counters, limits]() {
                 uint32_t dir = Ccino::ComputeGlobalID.x;
                 if (dir >= 6u) {
                     return;
                 }
 
-                uint32_t totalSurfels = Ccino::Min(counters[6].value, maxTotalSurfels);
+                uint32_t totalSurfels = Ccino::Min(counters[6].value, limits.maxTotalSurfels);
                 AxisBasisGPU basis    = bases[dir];
 
                 float minDensity         = params[0].minDensity;
@@ -437,7 +436,7 @@ namespace MeshCardGen {
                 uint32_t committedInDir = 0u;
 
                 // 第 0 轮固定尝试 NearPlane = 0 (外层卡片), 之后迭代搜索最佳内层 NearPlane (1 .. volumeSize.z - 1)
-                for (uint32_t iter = 0u; iter < maxCardsPerDir; ++iter) {
+                for (uint32_t iter = 0u; iter < limits.maxCardsPerDir; ++iter) {
                     int32_t bestNearPlane = -1;
                     float   bestWCov      = 0.0f;
                     float   bestCov       = 0.0f;
@@ -457,7 +456,7 @@ namespace MeshCardGen {
                         uint32_t count = 0u;
 
                         for (uint32_t i = 0u; i < totalSurfels; ++i) {
-                            if (surfels[i].dirIndex != dir || surfels[i].clusterId != invalidCluster) {
+                            if (surfels[i].dirIndex != dir || surfels[i].clusterId != limits.invalidCluster) {
                                 continue;
                             }
                             Ccino::IVec3 c = surfels[i].coord;
@@ -495,13 +494,13 @@ namespace MeshCardGen {
                     }
 
                     uint32_t cardSlot = Ccino::AtomicAdd(counters[7].value, uint32_t(1));
-                    if (cardSlot >= maxTotalCards) {
+                    if (cardSlot >= limits.maxTotalCards) {
                         break;
                     }
 
                     // 标记归属该 Cluster 的所有 Surfel
                     for (uint32_t i = 0u; i < totalSurfels; ++i) {
-                        if (surfels[i].dirIndex != dir || surfels[i].clusterId != invalidCluster) {
+                        if (surfels[i].dirIndex != dir || surfels[i].clusterId != limits.invalidCluster) {
                             continue;
                         }
                         if (surfels[i].coord.z >= bestNearPlane && surfels[i].minRayZ <= bestNearPlane) {
@@ -565,13 +564,9 @@ namespace MeshCardGen {
             auto cards    = rg.ReadWrite<MeshCardGPU>(cardsRID, pass);
             auto counters = rg.ReadWrite<CounterElem>(countersRID, pass);
 
-            uint32_t maxTotalSurfels = kMaxTotalSurfels;
-            uint32_t maxTotalCards   = kMaxTotalCards;
-            uint32_t invalidCluster  = kInvalidClusterId;
-
-            rg.AddCS<Ccino::ThreadGroupSize{1, 1, 1}, "TopK">([=]() {
-                uint32_t totalCards   = Ccino::Min(counters[7].value, maxTotalCards);
-                uint32_t totalSurfels = Ccino::Min(counters[6].value, maxTotalSurfels);
+            rg.AddCS<Ccino::ThreadGroupSize{1, 1, 1}, "TopK">([params, surfels, cards, counters, limits]() {
+                uint32_t totalCards   = Ccino::Min(counters[7].value, limits.maxTotalCards);
+                uint32_t totalSurfels = Ccino::Min(counters[6].value, limits.maxTotalSurfels);
                 uint32_t maxCards     = params[0].maxMeshCards;
 
                 for (uint32_t i = 0u; i < totalCards; ++i) {
@@ -597,8 +592,8 @@ namespace MeshCardGen {
                 // 将每个 Surfel 的 clusterId 重映射到排序后的 Top-K 下标 (落选则标记无效)
                 for (uint32_t s = 0u; s < totalSurfels; ++s) {
                     uint32_t oldId = surfels[s].clusterId;
-                    uint32_t newRank = invalidCluster;
-                    if (oldId != invalidCluster) {
+                    uint32_t newRank = limits.invalidCluster;
+                    if (oldId != limits.invalidCluster) {
                         for (uint32_t c = 0u; c < topK; ++c) {
                             if (cards[c].cardId == oldId) {
                                 newRank = c;

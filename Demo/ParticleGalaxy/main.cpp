@@ -44,6 +44,34 @@ namespace {
         Ccino::Vec4 motion;    // x 合速度大小, y 附加速度大小, 供着色使用
     };
 
+    struct SimulateParams {
+        Ccino::Vec4 hole;
+        Ccino::Vec4 shock;
+        Ccino::Vec3 viewDir;
+        float dt;
+        float time;
+        float morph;
+        int modeFrom;
+        int modeTo;
+        int reset;
+        int count;
+    };
+
+    struct DrawParams {
+        Ccino::Mat4 viewProj;
+        Ccino::Vec2 projScale;
+        float particleSize;
+        float intensity;
+        float hue;
+    };
+
+    struct CompositeParams {
+        Ccino::Vec2 texel;
+        float exposure;
+        float bloomStrength;
+        float bloomRadius;
+    };
+
     // 以下自由函数会被翻译成 GLSL 函数. 生成器只收集 Shader Lambda 里直接调用的函数, 所以函数之间不要互相调用
     float Hash13(Ccino::Vec3 p3) {
         p3 = Ccino::Fract(p3 * 0.1031f);
@@ -270,79 +298,81 @@ namespace {
 
         builder->AddPass<"ParticleSimulatePass">([&](Ccino::RGBuilder& rg, RID& passRID) {
             auto particles = rg.ReadWrite<Particle>(particleRID, passRID);
-            float dt = state.dt;
-            float time = state.time;
-            int modeFrom = state.modeFrom;
-            int modeTo = state.modeTo;
-            float morph = glm::smoothstep(0.0f, 1.0f, state.morph);
-            int reset = state.pendingReset ? 1 : 0;
+            SimulateParams params{
+                .hole = state.hole,
+                .shock = state.shock,
+                .viewDir = state.viewDir,
+                .dt = state.dt,
+                .time = state.time,
+                .morph = glm::smoothstep(0.0f, 1.0f, state.morph),
+                .modeFrom = state.modeFrom,
+                .modeTo = state.modeTo,
+                .reset = state.pendingReset ? 1 : 0,
+                .count = static_cast<int>(kParticleCount),
+            };
             state.pendingReset = false;
-            Ccino::Vec4 hole = state.hole;
-            Ccino::Vec4 shock = state.shock;
-            Ccino::Vec3 viewDir = state.viewDir;
-            int count = static_cast<int>(kParticleCount);
 
             rg.AddCS<Ccino::ThreadGroupSize{kThreadGroupSize, 1, 1}, "Simulate">(
-                [particles, dt, time, modeFrom, modeTo, morph, reset, hole, shock, viewDir, count]() {
+                [particles, params]() {
                     uint32_t id = Ccino::ComputeGlobalID.x;
                     float fid = float(id);
                     Ccino::Vec4 posAge = particles[id].posAge;
                     Ccino::Vec4 driftSeed = particles[id].driftSeed;
                     Ccino::Vec3 p = Ccino::Vec3(posAge.x, posAge.y, posAge.z);
                     Ccino::Vec3 drift = Ccino::Vec3(driftSeed.x, driftSeed.y, driftSeed.z);
-                    float age = posAge.w + dt;
+                    float age = posAge.w + params.dt;
                     float seed = driftSeed.w;
-                    if (reset != 0) {
+                    if (params.reset != 0) {
                         seed = Hash13(Ccino::Vec3(fid * 0.0137f, 4.31f, 7.17f));
                     }
                     float lifeSpan = 5.0f + 9.0f * seed;
 
                     // 寿命结束或数值发散时重生: 大部分粒子克隆一个随机粒子的位置并淡入, 吸引子的形态保持锐利;
                     // 少量从中心球内重生, 被速度场卷回吸引子上形成流入的光带. 读别的粒子存在竞争, 读到新旧值都可以
-                    bool respawn = reset != 0 || age > lifeSpan || Ccino::IsNan(p.x) || Ccino::IsNan(drift.x) ||
+                    bool respawn = params.reset != 0 || age > lifeSpan || Ccino::IsNan(p.x) || Ccino::IsNan(drift.x) ||
                                    Ccino::Length(p) > 4.0f;
                     if (respawn) {
-                        float h1 = Hash13(Ccino::Vec3(fid * 0.0173f, time * 1.37f + 0.11f, seed * 91.7f));
-                        float h2 = Hash13(Ccino::Vec3(fid * 0.0119f + 3.7f, time * 0.73f + 5.3f, seed * 37.3f));
-                        float h3 = Hash13(Ccino::Vec3(fid * 0.0091f + 9.1f, time * 2.11f + 1.9f, seed * 53.9f));
-                        float h4 = Hash13(Ccino::Vec3(fid * 0.0057f + 1.3f, time * 1.91f + 7.7f, seed * 17.1f));
+                        float h1 = Hash13(Ccino::Vec3(fid * 0.0173f, params.time * 1.37f + 0.11f, seed * 91.7f));
+                        float h2 = Hash13(Ccino::Vec3(fid * 0.0119f + 3.7f, params.time * 0.73f + 5.3f, seed * 37.3f));
+                        float h3 = Hash13(Ccino::Vec3(fid * 0.0091f + 9.1f, params.time * 2.11f + 1.9f, seed * 53.9f));
+                        float h4 = Hash13(Ccino::Vec3(fid * 0.0057f + 1.3f, params.time * 1.91f + 7.7f, seed * 17.1f));
                         float theta = h1 * 6.2831853f;
                         float cz = h2 * 2.0f - 1.0f;
                         float sz = Ccino::Sqrt(Ccino::Max(0.0f, 1.0f - cz * cz));
                         Ccino::Vec3 dir = Ccino::Vec3(sz * Ccino::Cos(theta), cz, sz * Ccino::Sin(theta));
-                        int donor = Ccino::Min(int(h4 * float(count)), count - 1);
+                        int donor = Ccino::Min(int(h4 * float(params.count)), params.count - 1);
                         Ccino::Vec4 donorPosAge = particles[donor].posAge;
                         Ccino::Vec3 donorPos = Ccino::Vec3(donorPosAge.x, donorPosAge.y, donorPosAge.z);
                         bool donorValid = !Ccino::IsNan(donorPos.x) && Ccino::Length(donorPos) < 3.0f;
-                        if (reset != 0 || h3 < 0.08f || !donorValid) {
+                        if (params.reset != 0 || h3 < 0.08f || !donorValid) {
                             p = dir * (0.2f + 0.9f * Ccino::Sqrt(h4));
                         } else {
                             p = donorPos + dir * (0.01f * h3);
                         }
                         drift = Ccino::Vec3(0.0f);
                         age = 0.0f;
-                        if (reset != 0) {
+                        if (params.reset != 0) {
                             age = h3 * lifeSpan;
                         }
                     }
 
                     // 切换吸引子时两个速度场插值, 粒子从一种形态流到另一种
-                    Ccino::Vec3 flowFrom = AttractorVelocity(modeFrom, p);
-                    Ccino::Vec3 flowTo = AttractorVelocity(modeTo, p);
-                    Ccino::Vec3 flow = Ccino::Mix(flowFrom, flowTo, morph);
+                    Ccino::Vec3 flowFrom = AttractorVelocity(params.modeFrom, p);
+                    Ccino::Vec3 flowTo = AttractorVelocity(params.modeTo, p);
+                    Ccino::Vec3 flow = Ccino::Mix(flowFrom, flowTo, params.morph);
 
-                    if (hole.w > 0.0f) {
-                        Ccino::Vec3 toHole = Ccino::Vec3(hole.x, hole.y, hole.z) - p;
+                    if (params.hole.w > 0.0f) {
+                        Ccino::Vec3 toHole = Ccino::Vec3(params.hole.x, params.hole.y, params.hole.z) - p;
                         float dist2 = Ccino::Dot(toHole, toHole) + 0.04f;
-                        Ccino::Vec3 swirl = Ccino::Cross(viewDir, toHole);
-                        drift = drift + (toHole * 2.0f + swirl * 4.5f) * (hole.w * dt / dist2);
+                        Ccino::Vec3 swirl = Ccino::Cross(params.viewDir, toHole);
+                        drift = drift + (toHole * 2.0f + swirl * 4.5f) * (params.hole.w * params.dt / dist2);
                     }
-                    if (shock.w > 0.0f) {
-                        Ccino::Vec3 away = p - Ccino::Vec3(shock.x, shock.y, shock.z);
+                    if (params.shock.w > 0.0f) {
+                        Ccino::Vec3 away = p - Ccino::Vec3(params.shock.x, params.shock.y, params.shock.z);
                         float dist = Ccino::Length(away) + 0.001f;
-                        drift = drift + away * (shock.w * 40.0f * dt * Ccino::Exp(-dist * 1.3f) / dist);
+                        drift = drift + away * (params.shock.w * 40.0f * params.dt * Ccino::Exp(-dist * 1.3f) / dist);
                     }
-                    drift = drift * Ccino::Exp(-dt * 1.4f);
+                    drift = drift * Ccino::Exp(-params.dt * 1.4f);
 
                     Ccino::Vec3 vel = flow + drift;
                     float speed = Ccino::Length(vel);
@@ -350,7 +380,7 @@ namespace {
                         vel = vel * (9.0f / speed);
                         speed = 9.0f;
                     }
-                    p = p + vel * dt;
+                    p = p + vel * params.dt;
 
                     particles[id].posAge = Ccino::Vec4(p, age);
                     particles[id].driftSeed = Ccino::Vec4(drift, seed);
@@ -370,15 +400,17 @@ namespace {
             rg.AddVSAndFS<"Fade">(Ccino::Pass::FullSreenVS, fs, Ccino::Pass::FullScreenSetting(Ccino::BlendMode::Alpha), {target});
         }).AddPass<"ParticleDrawPass">([&](Ccino::RGBuilder& rg, RID& passRID) {
             auto particles = rg.Read<Particle>(particleRID, passRID);
-            Ccino::Mat4 viewProj = state.viewProj;
-            Ccino::Vec2 projScale = state.projScale;
-            float particleSize = 0.0085f;
-            // 拖尾每帧衰减, 累积亮度约为 单帧亮度 / fade, 按 dt 缩放后与帧率无关
-            float intensity = 0.012f * state.dt * 60.0f;
-            float hue = state.hue;
+            DrawParams params{
+                .viewProj = state.viewProj,
+                .projScale = state.projScale,
+                .particleSize = 0.0085f,
+                // 拖尾每帧衰减, 累积亮度约为 单帧亮度 / fade, 按 dt 缩放后与帧率无关
+                .intensity = 0.012f * state.dt * 60.0f,
+                .hue = state.hue,
+            };
 
             // 每个粒子 6 个顶点组成面片, 在裁剪空间按视空间尺寸偏移, 不需要顶点缓冲
-            auto vs = [particles, viewProj, projScale, particleSize, intensity, hue](Ccino::Vec4& color, Ccino::Vec2& uv) {
+            auto vs = [particles, params](Ccino::Vec4& color, Ccino::Vec2& uv) {
                 int pid = Ccino::VertexIndex / 6;
                 int corner = Ccino::VertexIndex - pid * 6;
                 Ccino::Vec2 quad = Ccino::Vec2(-1.0f, -1.0f);
@@ -403,17 +435,17 @@ namespace {
                 float burst = Ccino::Clamp(motion.y * 0.4f, 0.0f, 1.0f);
 
                 // 余弦调色板: 色相随吸引子、速度和个体种子变化, 高速粒子偏白热
-                Ccino::Vec3 phase = Ccino::Vec3(0.0f, 0.33f, 0.67f) + Ccino::Vec3(hue + heat * 0.45f + seed * 0.12f);
+                Ccino::Vec3 phase = Ccino::Vec3(0.0f, 0.33f, 0.67f) + Ccino::Vec3(params.hue + heat * 0.45f + seed * 0.12f);
                 Ccino::Vec3 rgb = Ccino::Vec3(0.5f) + Ccino::Cos(phase * 6.2831853f) * 0.5f;
                 rgb = Ccino::Mix(rgb, Ccino::Vec3(1.0f, 0.85f, 0.7f), heat * heat * 0.6f + burst * 0.4f);
-                float brightness = intensity * (0.25f + 1.6f * heat * heat + burst) * fadeIn * fadeOut;
+                float brightness = params.intensity * (0.25f + 1.6f * heat * heat + burst) * fadeIn * fadeOut;
                 color = Ccino::Vec4(rgb * brightness, 1.0f);
                 uv = quad;
 
-                float size = particleSize * (0.6f + 0.8f * seed) * (1.0f + 0.6f * heat);
-                Ccino::Vec4 clip = viewProj * Ccino::Vec4(posAge.x, posAge.y, posAge.z, 1.0f);
-                clip.x = clip.x + quad.x * size * projScale.x;
-                clip.y = clip.y + quad.y * size * projScale.y;
+                float size = params.particleSize * (0.6f + 0.8f * seed) * (1.0f + 0.6f * heat);
+                Ccino::Vec4 clip = params.viewProj * Ccino::Vec4(posAge.x, posAge.y, posAge.z, 1.0f);
+                clip.x = clip.x + quad.x * size * params.projScale.x;
+                clip.y = clip.y + quad.y * size * params.projScale.y;
                 Ccino::Position = clip;
             };
             auto fs = [](const Ccino::Vec4& color, const Ccino::Vec2& uv, Ccino::Vec4& outColor) {
@@ -429,12 +461,14 @@ namespace {
                           {target});
         }).AddPass<"ParticleCompositePass">([&](Ccino::RGBuilder& rg, RID& passRID) {
             auto hdrTex = rg.Sample<Ccino::ViewType::Float>(hdrRID, passRID);
-            Ccino::Vec2 texel(1.0f / kWidth, 1.0f / kHeight);
-            float exposure = state.exposure;
-            float bloomStrength = 0.55f;
-            float bloomRadius = 18.0f;
+            CompositeParams params{
+                .texel = Ccino::Vec2(1.0f / kWidth, 1.0f / kHeight),
+                .exposure = state.exposure,
+                .bloomStrength = 0.55f,
+                .bloomRadius = 18.0f,
+            };
 
-            auto fs = [hdrTex, texel, exposure, bloomStrength, bloomRadius](const Ccino::Vec2& uv, Ccino::Vec4& outColor) {
+            auto fs = [hdrTex, params](const Ccino::Vec2& uv, Ccino::Vec4& outColor) {
                 Ccino::Vec3 base = Ccino::Vec3(hdrTex.Sample(uv, Ccino::SamplerType::LINEAR_CLAMP_TO_EDGE, 0.0f));
 
                 // 黄金角螺旋上的 24 个采样做大半径柔光, 越外圈权重越小
@@ -443,7 +477,7 @@ namespace {
                     float fi = float(i) + 0.5f;
                     float angle = fi * 2.3999632f;
                     float ring = Ccino::Sqrt(fi / 24.0f);
-                    Ccino::Vec2 tap = Ccino::Vec2(Ccino::Cos(angle) * texel.x, Ccino::Sin(angle) * texel.y) * (ring * bloomRadius);
+                    Ccino::Vec2 tap = Ccino::Vec2(Ccino::Cos(angle) * params.texel.x, Ccino::Sin(angle) * params.texel.y) * (ring * params.bloomRadius);
                     float weight = 1.0f - 0.75f * ring;
                     bloom = bloom + Ccino::Vec3(hdrTex.Sample(uv + tap, Ccino::SamplerType::LINEAR_CLAMP_TO_EDGE, 0.0f)) * weight;
                 }
@@ -452,7 +486,7 @@ namespace {
                 Ccino::Vec2 centered = uv - Ccino::Vec2(0.5f);
                 float vignette = 1.0f - 0.9f * Ccino::Dot(centered, centered);
                 Ccino::Vec3 backdrop = Ccino::Vec3(0.006f, 0.008f, 0.02f) * (1.0f - Ccino::Length(centered));
-                Ccino::Vec3 hdr = (base + bloom * bloomStrength + backdrop) * exposure;
+                Ccino::Vec3 hdr = (base + bloom * params.bloomStrength + backdrop) * params.exposure;
 
                 // ACES 拟合曲线
                 Ccino::Vec3 mapped = (hdr * (hdr * 2.51f + 0.03f)) / (hdr * (hdr * 2.43f + 0.59f) + 0.14f);

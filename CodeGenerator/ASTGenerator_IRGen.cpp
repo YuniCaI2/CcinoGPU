@@ -2,6 +2,7 @@
 #include "CodeGenerator/SignatureFlattener.h"
 #include "RG/AccessorEnums.h"
 #include "ShaderStruct/UniformData.h"
+#include <algorithm>
 #include <clang/AST/APValue.h>
 #include <clang/AST/RecordLayout.h>
 
@@ -22,7 +23,9 @@ namespace Ccino {
             const clang::QualType elemType = SignatureFlattener::UnWrapperFixArray(field->getType());
             const uint32_t elemCount = SignatureFlattener::GetArrayElementCount(field->getType());
             const UniformDataType uniformDataType = GetUniformDataType(elemType);
-            descriptorSlotLayout.emplace_back(varName, uniformDataType, elemCount);
+            const UniformTypeInfo uniformInfo = GetUniformTypeInfo(elemType, false);
+
+            descriptorSlotLayout.emplace_back(varName, uniformDataType, elemCount, uniformInfo);
             fieldIndex++;
         }
         return descriptorSlotLayout;
@@ -68,24 +71,18 @@ namespace Ccino {
 
         clang::QualType canonical = type.getNonReferenceType().getCanonicalType().getUnqualifiedType();
 
-        // 1. 基础内置标量类型 (bool, int, uint32_t, uint64_t, float, double)
+        // 1. 内置标量类型: 仅 bool 需要运行期 1B -> 4B 展开, 其余均为 Param
         if (const auto* builtin = canonical->getAs<clang::BuiltinType>()) {
-            switch (builtin->getKind()) {
-                case clang::BuiltinType::Bool: return UniformDataType::Bool;
-                case clang::BuiltinType::Int: return UniformDataType::Int;
-                case clang::BuiltinType::UInt: return UniformDataType::UInt;
-                case clang::BuiltinType::ULong: return sizeof(unsigned long) == 8 ? UniformDataType::UInt64 : UniformDataType::UInt;  // LP64(Linux) 64位 / LLP64(Windows) 32位
-                case clang::BuiltinType::ULongLong: return UniformDataType::UInt64;  // uint64_t 只是普通整数参数, Buffer 语义来自下面的Accessor
-                case clang::BuiltinType::Float: return UniformDataType::Float;
-                case clang::BuiltinType::Double: return UniformDataType::Double;
-                default: break;
+            if (builtin->getKind() == clang::BuiltinType::Bool) {
+                return UniformDataType::Bool;
             }
+            return UniformDataType::Param;
         }
 
-        // 2. 模板特化类型 (Accessor / Viewer / glm::vec / glm::mat)
+        // 2. 资源类型 / glm::bvec / 普通值与自定义结构体
         if (const clang::CXXRecordDecl* record = canonical->getAsCXXRecordDecl()) {
             if (const auto* spec = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(record)) {
-                llvm::StringRef tmplName = spec->getName();
+                const llvm::StringRef tmplName = spec->getName();
                 const clang::TemplateArgumentList& args = spec->getTemplateArgs();
 
                 // Accessor<T, Flags> -> Buffer (BDA)
@@ -97,7 +94,7 @@ namespace Ccino {
                 if (tmplName == "Viewer" && args.size() >= 1) {
                     const clang::APValue* structValPtr = ExtractStructuralAPValue(args[0]);
                     if (structValPtr && structValPtr->isStruct() && structValPtr->getStructNumFields() >= 1) {
-                        uint32_t mask = static_cast<uint32_t>(structValPtr->getStructField(0).getInt().getZExtValue());
+                        const uint32_t mask = static_cast<uint32_t>(structValPtr->getStructField(0).getInt().getZExtValue());
                         TextureAccessFlags accessFlags(mask);
                         if (HasTextureAccess(accessFlags, TextureAccessFlagBits::Sampled)) {
                             return UniformDataType::SampledImage;
@@ -107,80 +104,190 @@ namespace Ccino {
                             return UniformDataType::StorageImage;
                         }
                     }
+                    throw std::invalid_argument("Unsupported Viewer access flags: " + canonical.getAsString());
+                }
+
+                // glm::bvec2/3/4 -> Bool
+                if (tmplName == "vec" && args.size() >= 2 &&
+                    args[0].getKind() == clang::TemplateArgument::Integral &&
+                    args[1].getKind() == clang::TemplateArgument::Type) {
+                    const int64_t len = args[0].getAsIntegral().getExtValue();
+                    if (len >= 2 && len <= 4 && args[1].getAsType()->isBooleanType()) {
+                        return UniformDataType::Bool;
+                    }
+                }
+            }
+
+            if (record->getQualifiedNameAsString() == "Ccino::ASViewer") {
+                return UniformDataType::AccelerationStructure;
+            }
+            return UniformDataType::Param;
+        }
+
+        throw std::invalid_argument("Unsupported QualType for UniformDataType: " + canonical.getAsString());
+    }
+
+
+    UniformTypeInfo ASTGenerator::GetUniformTypeInfo(clang::QualType type, bool inStruct) {
+        if (type.isNull()) {
+            throw std::invalid_argument("QualType is null");
+        }
+
+        clang::QualType canonical = type.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+
+        // 1. 定长数组 (T[N] / std::array<T, N>): 按 GLSL scalar 规则计算总大小和元素对齐
+        if (SignatureFlattener::IsArray(canonical)) {
+            const uint32_t count = SignatureFlattener::GetArrayElementCount(canonical);
+            if (count == 0) {
+                throw std::invalid_argument("Array element count must be > 0: " + canonical.getAsString());
+            }
+            const UniformTypeInfo elemInfo = GetUniformTypeInfo(SignatureFlattener::UnWrapperFixArray(canonical), inStruct);
+            const uint32_t stride = AlignUp(elemInfo.size, elemInfo.alignment);
+            return {stride * (count - 1) + elemInfo.size, elemInfo.alignment};
+        }
+
+        // 2. 内置标量
+        if (const auto* builtin = canonical->getAs<clang::BuiltinType>()) {
+            switch (builtin->getKind()) {
+                case clang::BuiltinType::Bool:
+                    if (inStruct) {
+                        throw std::invalid_argument("CustomStruct cannot contain bool (C++ 1 byte, GLSL 4 bytes)");
+                    }
+                    return {4, 4};
+                case clang::BuiltinType::Int:
+                case clang::BuiltinType::UInt:
+                case clang::BuiltinType::Float:
+                    return {4, 4};
+                case clang::BuiltinType::Long:
+                case clang::BuiltinType::ULong: {
+                    constexpr uint32_t longSize = sizeof(unsigned long) == 8 ? 8u : 4u;
+                    return {longSize, longSize};
+                }
+                case clang::BuiltinType::LongLong:
+                case clang::BuiltinType::ULongLong:
+                case clang::BuiltinType::Double:
+                    return {8, 8};
+                default:
+                    throw std::invalid_argument("Unsupported scalar type for UniformTypeInfo: " + canonical.getAsString());
+            }
+        }
+
+        // 3. 资源类型 / glm 向量与矩阵 / 自定义结构体
+        if (const clang::CXXRecordDecl* record = canonical->getAsCXXRecordDecl()) {
+            if (const auto* spec = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(record)) {
+                const llvm::StringRef tmplName = spec->getName();
+                const clang::TemplateArgumentList& args = spec->getTemplateArgs();
+
+                // Accessor<T, Flags> -> Buffer (BDA, 8 bytes)
+                if (tmplName == "Accessor") {
+                    if (inStruct) {
+                        throw std::invalid_argument("CustomStruct cannot contain resource handle: Accessor");
+                    }
+                    return {8, 8};
+                }
+
+                // Viewer<TextureAccessFlags, ViewType> -> bindless index (4 bytes)
+                if (tmplName == "Viewer") {
+                    if (inStruct) {
+                        throw std::invalid_argument("CustomStruct cannot contain resource handle: Viewer");
+                    }
+                    return {4, 4};
                 }
 
                 // glm::vec<L, T, Q>
-                if (tmplName == "vec" && args.size() >= 2) {
-                    int64_t len = args[0].getAsIntegral().getExtValue();
-                    clang::QualType elemType = args[1].getAsType();
-
-                    if (elemType->isBooleanType()) {
-                        switch (len) {
-                            case 2: return UniformDataType::BVec2;
-                            case 3: return UniformDataType::BVec3;
-                            case 4: return UniformDataType::BVec4;
-                        }
-                    }
-                    else if (elemType->isSignedIntegerType()) {
-                        switch (len) {
-                            case 2: return UniformDataType::IVec2;
-                            case 3: return UniformDataType::IVec3;
-                            case 4: return UniformDataType::IVec4;
-                        }
-                    }
-                    else if (elemType->isUnsignedIntegerType()) {
-                        switch (len) {
-                            case 2: return UniformDataType::UVec2;
-                            case 3: return UniformDataType::UVec3;
-                            case 4: return UniformDataType::UVec4;
-                        }
-                    }
-                    else if (elemType->isSpecificBuiltinType(clang::BuiltinType::Float)) {
-                        switch (len) {
-                            case 2: return UniformDataType::Vec2;
-                            case 3: return UniformDataType::Vec3;
-                            case 4: return UniformDataType::Vec4;
-                        }
-                    }
-                    else if (elemType->isSpecificBuiltinType(clang::BuiltinType::Double)) {
-                        switch (len) {
-                            case 2: return UniformDataType::DVec2;
-                            case 3: return UniformDataType::DVec3;
-                            case 4: return UniformDataType::DVec4;
-                        }
+                if (tmplName == "vec" && args.size() >= 2 &&
+                    args[0].getKind() == clang::TemplateArgument::Integral &&
+                    args[1].getKind() == clang::TemplateArgument::Type) {
+                    const int64_t len = args[0].getAsIntegral().getExtValue();
+                    if (len >= 2 && len <= 4) {
+                        const UniformTypeInfo elemInfo = GetUniformTypeInfo(args[1].getAsType(), inStruct);
+                        return {static_cast<uint32_t>(len) * elemInfo.size, elemInfo.alignment};
                     }
                 }
 
                 // glm::mat<C, R, T, Q>
-                if (tmplName == "mat" && args.size() >= 3) {
-                    int64_t cols = args[0].getAsIntegral().getExtValue();
-                    int64_t rows = args[1].getAsIntegral().getExtValue();
-                    clang::QualType elemType = args[2].getAsType();
-                    bool isDouble = elemType->isSpecificBuiltinType(clang::BuiltinType::Double);
-
-                    switch (cols * 10 + rows) {
-                        case 22: return isDouble ? UniformDataType::DMat2 : UniformDataType::Mat2;
-                        case 23: return isDouble ? UniformDataType::DMat2x3 : UniformDataType::Mat2x3;
-                        case 24: return isDouble ? UniformDataType::DMat2x4 : UniformDataType::Mat2x4;
-                        case 32: return isDouble ? UniformDataType::DMat3x2 : UniformDataType::Mat3x2;
-                        case 33: return isDouble ? UniformDataType::DMat3 : UniformDataType::Mat3;
-                        case 34: return isDouble ? UniformDataType::DMat3x4 : UniformDataType::Mat3x4;
-                        case 42: return isDouble ? UniformDataType::DMat4x2 : UniformDataType::Mat4x2;
-                        case 43: return isDouble ? UniformDataType::DMat4x3 : UniformDataType::Mat4x3;
-                        case 44: return isDouble ? UniformDataType::DMat4 : UniformDataType::Mat4;
+                if (tmplName == "mat" && args.size() >= 3 &&
+                    args[0].getKind() == clang::TemplateArgument::Integral &&
+                    args[1].getKind() == clang::TemplateArgument::Integral &&
+                    args[2].getKind() == clang::TemplateArgument::Type) {
+                    const int64_t cols = args[0].getAsIntegral().getExtValue();
+                    const int64_t rows = args[1].getAsIntegral().getExtValue();
+                    const clang::QualType elemType = args[2].getAsType();
+                    if (cols >= 2 && cols <= 4 && rows >= 2 && rows <= 4 &&
+                        (elemType->isSpecificBuiltinType(clang::BuiltinType::Float) ||
+                         elemType->isSpecificBuiltinType(clang::BuiltinType::Double))) {
+                        const UniformTypeInfo elemInfo = GetUniformTypeInfo(elemType, inStruct);
+                        return {static_cast<uint32_t>(cols * rows) * elemInfo.size, elemInfo.alignment};
                     }
                 }
             }
-        }
 
-        // 3. 非模板内置资源包装类 (ASViewer)
-        if (const clang::CXXRecordDecl* record = canonical->getAsCXXRecordDecl()) {
+            // 非模板内置资源包装类 (ASViewer -> TLAS BDA, 8 bytes)
             if (record->getQualifiedNameAsString() == "Ccino::ASViewer") {
-                return UniformDataType::AccelerationStructure;
+                if (inStruct) {
+                    throw std::invalid_argument("CustomStruct cannot contain resource handle: ASViewer");
+                }
+                return {8, 8};
             }
+
+            // CustomStruct: 递归按 GLSL scalar 规则计算，并与 Clang ASTRecordLayout 逐成员对账
+            const clang::CXXRecordDecl* def = record->getDefinition();
+            if (!def || def->isDependentType() || def->isInvalidDecl()) {
+                throw std::invalid_argument("CustomStruct must be a complete, non-dependent type: " +
+                    record->getQualifiedNameAsString());
+            }
+            if (def->isUnion()) {
+                throw std::invalid_argument("CustomStruct cannot be a union: " + def->getQualifiedNameAsString());
+            }
+            if (def->getNumBases() > 0 || def->isPolymorphic()) {
+                throw std::invalid_argument("CustomStruct cannot have base classes or virtual functions: " +
+                    def->getQualifiedNameAsString());
+            }
+            if (def->field_empty()) {
+                throw std::invalid_argument("CustomStruct cannot be empty: " + def->getQualifiedNameAsString());
+            }
+
+            const clang::ASTRecordLayout& cppLayout = def->getASTContext().getASTRecordLayout(def);
+            uint32_t glslSize = 0;
+            uint32_t maxAlign = 0;
+            uint32_t fieldIndex = 0;
+
+            for (const clang::FieldDecl* field : def->fields()) {
+                if (field->isBitField()) {
+                    throw std::invalid_argument("CustomStruct cannot contain bit-fields: " +
+                        def->getQualifiedNameAsString() + "::" + field->getNameAsString());
+                }
+                const UniformTypeInfo fieldInfo = GetUniformTypeInfo(field->getType(), true);
+                glslSize = AlignUp(glslSize, fieldInfo.alignment);
+
+                const uint32_t cppOffset = static_cast<uint32_t>(cppLayout.getFieldOffset(fieldIndex) / 8);
+                if (glslSize != cppOffset) {
+                    throw std::invalid_argument(
+                        "C++ and GLSL scalar layout mismatch in CustomStruct " +
+                        def->getQualifiedNameAsString() + "::" + field->getNameAsString() +
+                        " (C++ offset = " + std::to_string(cppOffset) +
+                        ", GLSL scalar offset = " + std::to_string(glslSize) + ")");
+                }
+
+                maxAlign = std::max(maxAlign, fieldInfo.alignment);
+                glslSize += fieldInfo.size;
+                fieldIndex++;
+            }
+
+            // 校验数组步长: 防止结构体本身带 alignas 导致 sizeof(T) 与 GLSL scalar 数组步长不一致
+            const uint32_t cppSize = static_cast<uint32_t>(cppLayout.getSize().getQuantity());
+            if (AlignUp(glslSize, maxAlign) != cppSize) {
+                throw std::invalid_argument(
+                    "C++ sizeof and GLSL scalar stride mismatch in CustomStruct " +
+                    def->getQualifiedNameAsString() +
+                    " (C++ sizeof = " + std::to_string(cppSize) +
+                    ", GLSL scalar stride = " + std::to_string(AlignUp(glslSize, maxAlign)) + ")");
+            }
+
+            return {glslSize, maxAlign};
         }
 
-        throw std::invalid_argument("Unsupported QualType for UniformDataType: " + canonical.getAsString());
+        throw std::invalid_argument("Unsupported QualType for UniformTypeInfo: " + canonical.getAsString());
     }
 
     const clang::APValue* ASTGenerator::ExtractStructuralAPValue(const clang::TemplateArgument& arg) {

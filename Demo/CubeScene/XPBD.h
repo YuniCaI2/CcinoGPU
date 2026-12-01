@@ -44,6 +44,32 @@ struct ColorBatch {
     uint32_t count = 0;
 };
 
+struct PredictParams {
+    uint32_t count;
+    float dt;
+    float resetHeight;
+    int reset;
+};
+
+struct ConstraintSolveParams {
+    uint32_t offset;
+    uint32_t count;
+    float alphaTilde;
+    float gamma;
+    uint32_t reset;
+};
+
+struct TerraParams {
+    uint32_t count;
+    float groundY;
+};
+
+struct VelocityUpdateParams {
+    uint32_t count;
+    float dt;
+    float groundY;
+};
+
 struct ConstraintBuffer {
     Ccino::Ref<Ccino::Buffer> buffer;
     std::vector<ColorBatch> batches;

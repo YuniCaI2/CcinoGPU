@@ -61,11 +61,11 @@ namespace {
         ir.passType = PassType::Compute;
         ir.descriptorSlotLayout = DescriptorSlotLayout{
             {"result", UniformDataType::Buffer},
-            {"exposure", UniformDataType::Float},
+            Ccino::UniformData::Param<float>("exposure"),
         };
         ir.csUniformDataBindings = {
-            {"exposure", 16u, UniformDataType::Float},
-            {"tint", 32u, UniformDataType::Vec4},
+            {"exposure", 16u, UniformDataType::Param},
+            {"tint", 32u, UniformDataType::Param},
         };
         ir.cs = "layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;\n"
                 "void main() {\n"
@@ -148,12 +148,12 @@ TEST(ShaderIRJson, ShaderPropertyBindingRoundTrip) {
 }
 
 TEST(ShaderIRJson, ShaderUniformDataBindingRoundTrip) {
-    const ShaderUniformDataBinding original{"exposure", 16u, UniformDataType::Float};
+    const ShaderUniformDataBinding original{"exposure", 16u, UniformDataType::Param};
     const json value = original;
 
     EXPECT_EQ(value.at("name"), "exposure");
     EXPECT_EQ(value.at("offset"), 16);
-    EXPECT_EQ(value.at("uniformDataType"), "Float");
+    EXPECT_EQ(value.at("uniformDataType"), "Param");
 
     const ShaderUniformDataBinding restored = RoundTrip(value).get<ShaderUniformDataBinding>();
     EXPECT_TRUE(SameBinding(restored, original));
@@ -182,7 +182,7 @@ TEST(ShaderIRJson, ShaderIRRoundTrip) {
     EXPECT_EQ(value.at("descriptorSlotLayout").at(0).at("dataType"), "Buffer");
     ASSERT_EQ(value.at("csUniformDataBindings").size(), 2u);
     EXPECT_EQ(value.at("csUniformDataBindings").at(1).at("name"), "tint");
-    EXPECT_EQ(value.at("csUniformDataBindings").at(1).at("uniformDataType"), "Vec4");
+    EXPECT_EQ(value.at("csUniformDataBindings").at(1).at("uniformDataType"), "Param");
     EXPECT_EQ(value.at("cs"), original.cs);
     EXPECT_TRUE(value.at("vs").get<std::string>().empty());
     EXPECT_TRUE(value.at("fs").get<std::string>().empty());

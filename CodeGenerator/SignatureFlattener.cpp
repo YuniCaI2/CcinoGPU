@@ -210,10 +210,29 @@ namespace Ccino {
 
         clang::QualType canonical = type.getNonReferenceType().getCanonicalType().getUnqualifiedType();
 
-        // 1. 剥离外层 C 原生定长数组 T[N] 与 std::array<T, N> / Ccino::Array<T, N> 的维度
-        clang::QualType elemType = UnWrapperFixArray(canonical);
-        auto count = GetArrayElementCount(canonical); //这里必定返回为1
-        std::string dimensions =  count > 0 && elemType != canonical ? "[" + std::to_string(count) + "]" : "";
+        // 1. 剥离外层 C 原生定长数组 T[N] 与 std::array<T, N> / Ccino::Array<T, N> 的维度，逐维保留 [N][M]
+        clang::QualType elemType = canonical;
+        std::string dimensions;
+        while (true) {
+            if (const auto* arr = llvm::dyn_cast<clang::ConstantArrayType>(elemType.getTypePtr())) {
+                dimensions += "[" + std::to_string(arr->getSize().getZExtValue()) + "]";
+                elemType = arr->getElementType().getNonReferenceType().getCanonicalType().getUnqualifiedType();
+                continue;
+            }
+            if (const auto* rec = elemType->getAsCXXRecordDecl()) {
+                if (const auto* spec = llvm::dyn_cast<clang::ClassTemplateSpecializationDecl>(rec)) {
+                    const auto& args = spec->getTemplateArgs();
+                    if (spec->getName() == "array" && IsInNamespace(spec, "std") && args.size() >= 2 &&
+                        args[0].getKind() == clang::TemplateArgument::Type &&
+                        args[1].getKind() == clang::TemplateArgument::Integral) {
+                        dimensions += "[" + std::to_string(args[1].getAsIntegral().getZExtValue()) + "]";
+                        elemType = args[0].getAsType().getNonReferenceType().getCanonicalType().getUnqualifiedType();
+                        continue;
+                    }
+                }
+            }
+            break;
+        }
 
         // 2. 基础内置标量类型
         if (const auto* builtin = elemType->getAs<clang::BuiltinType>()) {

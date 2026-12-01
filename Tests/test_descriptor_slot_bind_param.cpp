@@ -37,21 +37,21 @@ namespace {
     //和bind_param_test.comp 里Slot 结构体的成员顺序一致
     const Ccino::RHI::DescriptorSlotLayout kLayout = {
         {"result", UniformDataType::Buffer},
-        {"f", UniformDataType::Float},
-        {"i", UniformDataType::Int},
-        {"u", UniformDataType::UInt},
-        {"b", UniformDataType::Bool},
-        {"v2", UniformDataType::Vec2},
-        {"v3", UniformDataType::Vec3},
-        {"afterV3", UniformDataType::Float},
-        {"iv4", UniformDataType::IVec4},
-        {"bv3", UniformDataType::BVec3},
-        {"uv2", UniformDataType::UVec2},
-        {"m3", UniformDataType::Mat3},
-        {"m32", UniformDataType::Mat3x2},
-        {"m23", UniformDataType::Mat2x3},
-        {"m4", UniformDataType::Mat4},
-        {"tail", UniformDataType::Float},
+        Ccino::UniformData::Param<float>("f"),
+        Ccino::UniformData::Param<int32_t>("i"),
+        Ccino::UniformData::Param<uint32_t>("u"),
+        Ccino::UniformData::Param<bool>("b"),
+        Ccino::UniformData::Param<glm::vec2>("v2"),
+        Ccino::UniformData::Param<glm::vec3>("v3"),
+        Ccino::UniformData::Param<float>("afterV3"),
+        Ccino::UniformData::Param<glm::ivec4>("iv4"),
+        Ccino::UniformData::Param<glm::bvec3>("bv3"),
+        Ccino::UniformData::Param<glm::uvec2>("uv2"),
+        Ccino::UniformData::Param<glm::mat3>("m3"),
+        Ccino::UniformData::Param<glm::mat3x2>("m32"),
+        Ccino::UniformData::Param<glm::mat2x3>("m23"),
+        Ccino::UniformData::Param<glm::mat4>("m4"),
+        Ccino::UniformData::Param<float>("tail"),
     };
 
     uint32_t Bits(float value) {
@@ -83,7 +83,7 @@ namespace {
 }
 
 //期望值来自glslang 编译bind_param_test.comp (scalar 布局) 后的反射结果
-TEST(DescriptorSlot, Std140OffsetsMatchShader) {
+TEST(DescriptorSlot, ScalarOffsetsMatchShader) {
     uint32_t size = 0;
     const auto offsets = Ccino::RHI::DescriptorSlotBinding::GetOffsetsTable(kLayout, size);
 
@@ -96,10 +96,37 @@ TEST(DescriptorSlot, Std140OffsetsMatchShader) {
         ASSERT_TRUE(offsets.contains(name)) << name;
         EXPECT_EQ(offsets.at(name).offset, offset) << name;
     }
-    EXPECT_EQ(size, 240u); //最后一个成员结束于236, 按16 字节补齐
+    EXPECT_EQ(size, 240u); //最后一个成员结束于236, 按8 字节补齐
 
-    const Ccino::RHI::DescriptorSlotLayout duplicated = {{"a", UniformDataType::Float}, {"a", UniformDataType::Int}};
+    const Ccino::RHI::DescriptorSlotLayout duplicated = {
+        Ccino::UniformData::Param<float>("a"),
+        Ccino::UniformData::Param<int32_t>("a"),
+    };
     EXPECT_THROW(Ccino::RHI::DescriptorSlotBinding::GetOffsetsTable(duplicated, size), std::runtime_error);
+}
+
+TEST(DescriptorSlot, CustomStructScalarOffsets) {
+    // 模拟 GLSL scalar 下的 struct S { double a; float b; } (dataSize=12, alignment=8, arrayStride=16)
+    const Ccino::RHI::DescriptorSlotLayout layout = {
+        {"single", UniformDataType::Param, 1u, Ccino::UniformTypeInfo{12u, 8u}},
+        Ccino::UniformData::Param<float>("afterSingle"),
+        {"arr", UniformDataType::Param, 2u, Ccino::UniformTypeInfo{12u, 8u}},
+        Ccino::UniformData::Param<float>("afterArr"),
+    };
+
+    uint32_t size = 0;
+    const auto offsets = Ccino::RHI::DescriptorSlotBinding::GetOffsetsTable(layout, size);
+    EXPECT_EQ(offsets.at("single").offset, 0u);
+    EXPECT_EQ(offsets.at("afterSingle").offset, 12u); // scalar 布局 struct 尾部不补齐
+    EXPECT_EQ(offsets.at("arr").offset, 16u);         // 对齐到 8
+    EXPECT_EQ(offsets.at("afterArr").offset, 44u);    // 16 + 16*(2-1) + 12 = 44
+    EXPECT_EQ(size, 48u);                             // 44 + 4 = 48, 8 字节对齐
+
+    // 未提供 UniformTypeInfo 的 Param/Bool 必须拒绝
+    const Ccino::RHI::DescriptorSlotLayout missingInfo = {
+        {"bad", UniformDataType::Param},
+    };
+    EXPECT_THROW(Ccino::RHI::DescriptorSlotBinding::GetOffsetsTable(missingInfo, size), std::invalid_argument);
 }
 
 //每种常量经BindParam 写入, Shader 读出后按分量写回, CPU 逐个比对

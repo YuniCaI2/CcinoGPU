@@ -20,7 +20,10 @@ namespace Ccino::RHI {
     using Ccino::UniformOffset;
     using Ccino::UniformTypeInfo;
     using Ccino::GetUniformTypeInfo;
-    using Ccino::UniformTypeOf;
+    using Ccino::ResolveUniformTypeInfo;
+    using Ccino::GetScalarArrayStride;
+    using Ccino::UniformDataTypeOf;
+    using Ccino::UniformTypeInfoOf;
     using Ccino::AlignUp;
     using Ccino::IsParamCompatible;
     using Ccino::WriteParam;
@@ -42,18 +45,36 @@ namespace Ccino::RHI {
         DescriptorSlotBinding& BindTexture2DUAV(const std::string& name, RID rid, const ViewRange& viewRange, uint32_t arrayIndex = 0); //StorageTexture StorageImage
         DescriptorSlotBinding& BindTexture2DSRV(const std::string& name, RID rid, const ViewRange& viewRange, uint32_t arrayIndex = 0); //SampledTexture
 
-        //常量绑定, 按layout 中声明的类型检查
+        //常量绑定, 按layout 中声明的语义与大小检查 (支持标量/向量/矩阵及自定义结构体)
         template<typename T>
         DescriptorSlotBinding& BindParam(const std::string& name, const T& param, uint32_t arrayIndex = 0) {
+            using U = std::remove_cvref_t<T>;
             const UniformOffset& field = FindField(name);
-            if (!IsParamCompatible(UniformTypeOf<T>::value, field.uniformDataType)) {
+            const UniformTypeInfo info = ResolveUniformTypeInfo(field.uniformDataType, field.uniformTypeInfo);
+            constexpr UniformDataType paramType = UniformDataTypeOf<U>();
+            if (!IsParamCompatible(paramType, field.uniformDataType)) {
                 throw std::runtime_error("Uniform param type does not match descriptor slot layout: " + name);
+            }
+            if (field.uniformDataType == UniformDataType::SampledImage ||
+                field.uniformDataType == UniformDataType::StorageImage ||
+                field.uniformDataType == UniformDataType::Sampler) {
+                if constexpr (!std::is_same_v<U, uint32_t>) {
+                    throw std::runtime_error("Descriptor index param must be uint32_t: " + name);
+                }
+            } else if constexpr (paramType == UniformDataType::Bool) {
+                if (UniformTypeInfoOf<U>().size != info.size) {
+                    throw std::runtime_error("Bool/BVec component count does not match descriptor slot layout: " + name);
+                }
+            } else {
+                if (info.size > sizeof(U) || GetScalarArrayStride(info) != sizeof(U)) {
+                    throw std::runtime_error("Uniform param size does not match descriptor slot layout: " + name);
+                }
             }
             if (arrayIndex >= std::max(1u, field.dimension)) {
                 throw std::out_of_range("Uniform array index out of range: " + name);
             }
-            const uint32_t elemOffset = field.offset + arrayIndex * GetUniformTypeInfo(field.uniformDataType).size;
-            WriteParam(m_uniformData.data() + elemOffset, param);
+            const uint32_t elemOffset = field.offset + arrayIndex * GetScalarArrayStride(info);
+            WriteParam(m_uniformData.data() + elemOffset, param, info.size);
             MarkDirty();
             return *this;
         }
@@ -70,8 +91,9 @@ namespace Ccino::RHI {
             if (arrayIndex >= std::max(1u, field.dimension)) {
                 throw std::out_of_range("Uniform array index out of range: " + name);
             }
-            const uint32_t elemOffset = field.offset + arrayIndex * GetUniformTypeInfo(field.uniformDataType).size;
-            WriteParam(m_uniformData.data() + elemOffset, paramType, paramData);
+            const UniformTypeInfo info = ResolveUniformTypeInfo(field.uniformDataType, field.uniformTypeInfo);
+            const uint32_t elemOffset = field.offset + arrayIndex * GetScalarArrayStride(info);
+            WriteParam(m_uniformData.data() + elemOffset, paramType, info, paramData);
             MarkDirty();
             return *this;
         }
@@ -82,7 +104,7 @@ namespace Ccino::RHI {
 
         uint32_t GetUniformBufferSize() const { return m_uniformBufferSize; }
 
-        //按std140 计算每个字段的偏移, size 返回UniformBuffer 的大小(按16 字节对齐)
+        //按scalar 布局计算每个字段的偏移, size 返回UniformBuffer 的大小(按8 字节对齐)
         static std::unordered_map<std::string, UniformOffset> GetOffsetsTable(const DescriptorSlotLayout& layout, uint32_t& size);
 
         void Release();
@@ -104,7 +126,7 @@ namespace Ccino::RHI {
         DescriptorSlot* m_slotContext = nullptr; //指向DescriptorSlot的指针 相当于全局的上下文
         Context* m_context = nullptr;
 
-        std::unordered_map<std::string, UniformOffset> m_uniformOffsets; //字段名到std140 偏移
+        std::unordered_map<std::string, UniformOffset> m_uniformOffsets; //字段名到scalar 偏移
         std::vector<char> m_uniformData; //CPU 端副本, 大小是m_uniformBufferSize
         uint32_t m_uniformBufferSize = 0;
 

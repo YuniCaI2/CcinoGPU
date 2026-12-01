@@ -94,6 +94,22 @@ namespace {
         float cardFillAlpha = 0.12f;
     };
 
+    struct SurfelViewParams {
+        Ccino::Mat4 viewProj;
+        float halfSize;
+        int32_t colorMode;
+        int32_t dirFilter;
+        int32_t selectedCard;
+        uint32_t invalidId;
+    };
+
+    struct CardViewParams {
+        Ccino::Mat4 viewProj;
+        int32_t dirFilter;
+        int32_t selectedCard;
+        float baseAlpha;
+    };
+
     int RunDemo(uint64_t maxFrames) {
         Ccino::Context ctx;
         RHISettings rhiSettings{};
@@ -229,24 +245,26 @@ namespace {
                 return;
             }
             const float aspect = curHeight > 0 ? static_cast<float>(curWidth) / static_cast<float>(curHeight) : 1.0f;
-            Ccino::Mat4 vp = camera.ViewProj(aspect);
             auto surfels = rg.Read<MeshCardGen::SurfelGPU>(surfelsRID, pass);
-            float halfSize = generator.GetVoxelSize() * 0.45f * viewOpts.surfelScale;
-            int32_t colorMode = viewOpts.surfelColorMode;
-            int32_t dirFilter = viewOpts.dirFilter;
-            int32_t selectedCard = viewOpts.selectedCard;
-            uint32_t invalidId = MeshCardGen::kInvalidClusterId;
+            const SurfelViewParams params{
+                .viewProj = camera.ViewProj(aspect),
+                .halfSize = generator.GetVoxelSize() * 0.45f * viewOpts.surfelScale,
+                .colorMode = viewOpts.surfelColorMode,
+                .dirFilter = viewOpts.dirFilter,
+                .selectedCard = viewOpts.selectedCard,
+                .invalidId = MeshCardGen::kInvalidClusterId,
+            };
 
-            auto vs = [=](Ccino::Vec3& col) {
+            auto vs = [surfels, params](Ccino::Vec3& col) {
                 uint32_t surfelIdx = uint32_t(Ccino::VertexIndex) / 6u;
                 uint32_t cornerIdx = uint32_t(Ccino::VertexIndex) % 6u;
                 MeshCardGen::SurfelGPU s = surfels[surfelIdx];
 
                 bool visible = (s.valid != 0u);
-                if (dirFilter >= 0 && int32_t(s.dirIndex) != dirFilter) {
+                if (params.dirFilter >= 0 && int32_t(s.dirIndex) != params.dirFilter) {
                     visible = false;
                 }
-                if (selectedCard >= 0 && int32_t(s.clusterId) != selectedCard) {
+                if (params.selectedCard >= 0 && int32_t(s.clusterId) != params.selectedCard) {
                     visible = false;
                 }
 
@@ -270,25 +288,25 @@ namespace {
                     ay = Ccino::Vec3(0.0f, 0.0f, 1.0f);
                 }
 
-                Ccino::Vec3 worldPos = s.worldPos + s.worldNormal * 0.008f + (ax * u + ay * v) * halfSize;
+                Ccino::Vec3 worldPos = s.worldPos + s.worldNormal * 0.008f + (ax * u + ay * v) * params.halfSize;
 
-                if (colorMode == 0) {
+                if (params.colorMode == 0) {
                     col = DirectionColor(s.dirIndex) * (0.45f + 0.55f * s.coverage);
-                } else if (colorMode == 1) {
+                } else if (params.colorMode == 1) {
                     float t = Ccino::Clamp(s.weightedCoverage * 0.5f, 0.0f, 1.0f);
                     col = Ccino::Mix(Ccino::Vec3(0.10f, 0.25f, 0.85f), Ccino::Vec3(1.0f, 0.90f, 0.15f), t);
                 } else {
-                    if (s.clusterId == invalidId) {
+                    if (s.clusterId == params.invalidId) {
                         col = Ccino::Vec3(0.22f, 0.22f, 0.25f);
                     } else {
                         col = DirectionColor(s.clusterId % 6u);
                     }
                 }
 
-                Ccino::Position = vp * Ccino::Vec4(worldPos, 1.0f);
+                Ccino::Position = params.viewProj * Ccino::Vec4(worldPos, 1.0f);
             };
 
-            auto fs = [=](const Ccino::Vec3& col, Ccino::Vec4& outColor) {
+            auto fs = [](const Ccino::Vec3& col, Ccino::Vec4& outColor) {
                 outColor = Ccino::Vec4(col, 1.0f);
             };
 
@@ -309,13 +327,15 @@ namespace {
                 return;
             }
             const float aspect = curHeight > 0 ? static_cast<float>(curWidth) / static_cast<float>(curHeight) : 1.0f;
-            Ccino::Mat4 vp = camera.ViewProj(aspect);
             auto cards = rg.Read<MeshCardGen::MeshCardGPU>(cardsRID, pass);
-            int32_t dirFilter = viewOpts.dirFilter;
-            int32_t selectedCard = viewOpts.selectedCard;
-            float baseAlpha = viewOpts.cardFillAlpha;
+            const CardViewParams params{
+                .viewProj = camera.ViewProj(aspect),
+                .dirFilter = viewOpts.dirFilter,
+                .selectedCard = viewOpts.selectedCard,
+                .baseAlpha = viewOpts.cardFillAlpha,
+            };
 
-            auto vs = [=](Ccino::Vec4& col) {
+            auto vs = [cards, params](Ccino::Vec4& col) {
                 uint32_t cardIdx = uint32_t(Ccino::VertexIndex) / 36u;
                 uint32_t localV  = uint32_t(Ccino::VertexIndex) % 36u;
                 uint32_t face    = localV / 6u;
@@ -323,10 +343,10 @@ namespace {
                 MeshCardGen::MeshCardGPU c = cards[cardIdx];
 
                 bool visible = (c.isActive != 0u);
-                if (dirFilter >= 0 && int32_t(c.dirIndex) != dirFilter) {
+                if (params.dirFilter >= 0 && int32_t(c.dirIndex) != params.dirFilter) {
                     visible = false;
                 }
-                if (selectedCard >= 0 && int32_t(cardIdx) != selectedCard) {
+                if (params.selectedCard >= 0 && int32_t(cardIdx) != params.selectedCard) {
                     visible = false;
                 }
                 if (!visible) {
@@ -352,15 +372,15 @@ namespace {
                     + c.axisY * (lp.y * c.extent.y)
                     + c.axisZ * (lp.z * c.extent.z);
 
-                Ccino::Vec3 rgb = (int32_t(cardIdx) == selectedCard)
+                Ccino::Vec3 rgb = (int32_t(cardIdx) == params.selectedCard)
                     ? Ccino::Vec3(1.0f, 0.95f, 0.35f)
                     : DirectionColor(c.dirIndex);
-                float alpha = (face == 5u) ? Ccino::Min(baseAlpha * 2.2f, 0.55f) : baseAlpha; // 近投影面稍亮
+                float alpha = (face == 5u) ? Ccino::Min(params.baseAlpha * 2.2f, 0.55f) : params.baseAlpha; // 近投影面稍亮
                 col = Ccino::Vec4(rgb, alpha);
-                Ccino::Position = vp * Ccino::Vec4(wp, 1.0f);
+                Ccino::Position = params.viewProj * Ccino::Vec4(wp, 1.0f);
             };
 
-            auto fs = [=](const Ccino::Vec4& col, Ccino::Vec4& outColor) {
+            auto fs = [](const Ccino::Vec4& col, Ccino::Vec4& outColor) {
                 outColor = col;
             };
 
@@ -382,12 +402,15 @@ namespace {
                 return;
             }
             const float aspect = curHeight > 0 ? static_cast<float>(curWidth) / static_cast<float>(curHeight) : 1.0f;
-            Ccino::Mat4 vp = camera.ViewProj(aspect);
             auto cards = rg.Read<MeshCardGen::MeshCardGPU>(cardsRID, pass);
-            int32_t dirFilter = viewOpts.dirFilter;
-            int32_t selectedCard = viewOpts.selectedCard;
+            const CardViewParams params{
+                .viewProj = camera.ViewProj(aspect),
+                .dirFilter = viewOpts.dirFilter,
+                .selectedCard = viewOpts.selectedCard,
+                .baseAlpha = 1.0f,
+            };
 
-            auto vs = [=](Ccino::Vec3& col) {
+            auto vs = [cards, params](Ccino::Vec3& col) {
                 uint32_t cardIdx = uint32_t(Ccino::VertexIndex) / 28u;
                 uint32_t localV  = uint32_t(Ccino::VertexIndex) % 28u;
                 uint32_t seg     = localV / 2u;
@@ -395,10 +418,10 @@ namespace {
                 MeshCardGen::MeshCardGPU c = cards[cardIdx];
 
                 bool visible = (c.isActive != 0u);
-                if (dirFilter >= 0 && int32_t(c.dirIndex) != dirFilter) {
+                if (params.dirFilter >= 0 && int32_t(c.dirIndex) != params.dirFilter) {
                     visible = false;
                 }
-                if (selectedCard >= 0 && int32_t(cardIdx) != selectedCard) {
+                if (params.selectedCard >= 0 && int32_t(cardIdx) != params.selectedCard) {
                     visible = false;
                 }
                 if (!visible) {
@@ -435,13 +458,13 @@ namespace {
                     wp = c.origin + c.axisX * (d * c.extent.x) + c.axisY * (d * c.extent.y) + c.axisZ * c.extent.z;
                 }
 
-                col = (int32_t(cardIdx) == selectedCard)
+                col = (int32_t(cardIdx) == params.selectedCard)
                     ? Ccino::Vec3(1.0f, 0.98f, 0.40f)
                     : DirectionColor(c.dirIndex);
-                Ccino::Position = vp * Ccino::Vec4(wp, 1.0f);
+                Ccino::Position = params.viewProj * Ccino::Vec4(wp, 1.0f);
             };
 
-            auto fs = [=](const Ccino::Vec3& col, Ccino::Vec4& outColor) {
+            auto fs = [](const Ccino::Vec3& col, Ccino::Vec4& outColor) {
                 outColor = Ccino::Vec4(col, 1.0f);
             };
 

@@ -11,7 +11,7 @@
 //Bindless 架构, 只依赖Vulkan 1.2 核心的bufferDeviceAddress 和descriptor_indexing
 // Buffer: 全部通过BDA 访问, 不占用Descriptor
 // Texture / Sampler: 写在全局DescriptorSet 的descriptor_indexing 数组里, Shader 用数组索引访问 (Texture 暂未实现)
-// 每个Binding 有一组UniformBuffer (数量和飞行帧一致), 按std140 存放Buffer 的BDA、Texture / Sampler 的索引和常量参数
+// 每个Binding 有一组UniformBuffer (数量和飞行帧一致), 按scalar 存放Buffer 的BDA、Texture / Sampler 的索引和常量参数
 // PushConstant 只推送当前飞行帧UniformBuffer 的BDA (8 字节)
 // DescriptorSetLayout / PipelineLayout / DescriptorPool 全局唯一, 所有Pipeline 共用
 

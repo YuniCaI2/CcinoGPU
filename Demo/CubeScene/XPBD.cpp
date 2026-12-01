@@ -274,18 +274,21 @@ void XPBDSystem::AddPredict(Ccino::RGBuilder& rgBuilder, const Ccino::FrameConte
         uint32_t count = obj.particleCount;
         rgBuilder.AddPass<"PredictParticles">([this, &frame, particleRID, count](Ccino::RGBuilder& rg, RID& pass) mutable {
             auto particles = rg.ReadWrite<Particle>(particleRID, pass);
-            float dt = frame.dt > 0.0f ? frame.dt : (1.0f / 60.0f);
-            float resetHeight = height;
-            int reset = m_pendingReset ? 1 : 0;
+            PredictParams params{
+                .count = count,
+                .dt = frame.dt > 0.0f ? frame.dt : (1.0f / 60.0f),
+                .resetHeight = height,
+                .reset = m_pendingReset ? 1 : 0,
+            };
             m_pendingReset = false;
 
-            rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Euler">([particles, count, dt, resetHeight, reset]() {
+            rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Euler">([particles, params]() {
                 uint32_t id = Ccino::ComputeGlobalID.x;
-                if (id >= count) {
+                if (id >= params.count) {
                     return;
                 }
-                if (reset != 0) {
-                    Ccino::Vec3 p = particles[id].restPos + Ccino::Vec3(0.0f, resetHeight, 0.0f);
+                if (params.reset != 0) {
+                    Ccino::Vec3 p = particles[id].restPos + Ccino::Vec3(0.0f, params.resetHeight, 0.0f);
                     particles[id].pos = p;
                     particles[id].prevPos = p;
                     particles[id].vel = Ccino::Vec3(0.0f, 0.0f, 0.0f);
@@ -294,9 +297,9 @@ void XPBDSystem::AddPredict(Ccino::RGBuilder& rgBuilder, const Ccino::FrameConte
                 if (particles[id].w > 0.0f) {
                     Ccino::Vec3 pos = particles[id].pos;
                     particles[id].prevPos = pos;
-                    Ccino::Vec3 vel = particles[id].vel + Ccino::Vec3(0.0f, -9.8f, 0.0f) * dt;
+                    Ccino::Vec3 vel = particles[id].vel + Ccino::Vec3(0.0f, -9.8f, 0.0f) * params.dt;
                     particles[id].vel = vel;
-                    particles[id].pos = pos + vel * dt;
+                    particles[id].pos = pos + vel * params.dt;
                 }
             }, Ccino::WorkGroupSize{(count + g_threadSize - 1) / g_threadSize, 1, 1});
         });
@@ -315,21 +318,25 @@ void XPBDSystem::AddVolumeConstraint(Ccino::RGBuilder& rgBuilder, const Ccino::F
             rgBuilder.AddPass<"VolumeConstraint">([this, &frame, particleRID, vcRID, batch, reset](Ccino::RGBuilder& rg, RID& pass) mutable {
                 auto particles = rg.ReadWrite<Particle>(particleRID, pass);
                 auto vc = rg.ReadWrite<VolumeConstraint>(vcRID, pass);
-                uint32_t offset = batch.offset;
-                uint32_t count = batch.count;
                 float dt = frame.dt > 0.0f ? frame.dt : (1.0f / 60.0f);
                 float a = alpha / dt / dt;
                 float b = beta * dt * dt;
-                float gamma = a * b / dt;
+                ConstraintSolveParams params{
+                    .offset = batch.offset,
+                    .count = batch.count,
+                    .alphaTilde = a,
+                    .gamma = a * b / dt,
+                    .reset = reset,
+                };
 
-                rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Solve">([particles, vc, offset, count, a, gamma, reset]() {
+                rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Solve">([particles, vc, params]() {
                     uint32_t gid = Ccino::ComputeGlobalID.x;
-                    if (gid >= count) {
+                    if (gid >= params.count) {
                         return;
                     }
-                    uint32_t idx = offset + gid;
+                    uint32_t idx = params.offset + gid;
                     float lambda = vc[idx].lambda;
-                    if (reset != 0u) {
+                    if (params.reset != 0u) {
                         lambda = 0.0f;
                     }
 
@@ -351,16 +358,16 @@ void XPBDSystem::AddVolumeConstraint(Ccino::RGBuilder& rgBuilder, const Ccino::F
                         dampTerm = dampTerm + Ccino::Dot(g, particles[pid].pos - particles[pid].prevPos);
                     }
 
-                    float denom = (1.0f + gamma) * denomSum + a;
+                    float denom = (1.0f + params.gamma) * denomSum + params.alphaTilde;
                     if (denom > 1e-12f) {
-                        float dLambda = (-c - a * lambda - gamma * dampTerm) / denom;
+                        float dLambda = (-c - params.alphaTilde * lambda - params.gamma * dampTerm) / denom;
                         vc[idx].lambda = lambda + dLambda;
                         for (int i = 0; i < 8; i++) {
                             uint32_t pid = vc[idx].particles[i];
                             float w = particles[pid].w;
                             particles[pid].pos = particles[pid].pos + grad[i] * (w * dLambda);
                         }
-                    } else if (reset != 0u) {
+                    } else if (params.reset != 0u) {
                         vc[idx].lambda = 0.0f;
                     }
                 }, Ccino::WorkGroupSize{(batch.count + g_threadSize - 1) / g_threadSize, 1, 1});
@@ -376,15 +383,18 @@ void XPBDSystem::AddTerraConstraint(Ccino::RGBuilder& rgBuilder, const Ccino::Fr
         uint32_t count = obj.particleCount;
         rgBuilder.AddPass<"TerraConstraint">([particleRID, count](Ccino::RGBuilder& rg, RID& pass) mutable {
             auto particles = rg.ReadWrite<Particle>(particleRID, pass);
-            float groundY = kGroundY;
+            TerraParams params{
+                .count = count,
+                .groundY = kGroundY,
+            };
 
-            rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Ground">([particles, count, groundY]() {
+            rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Ground">([particles, params]() {
                 uint32_t id = Ccino::ComputeGlobalID.x;
-                if (id >= count) {
+                if (id >= params.count) {
                     return;
                 }
-                if (particles[id].pos.y < groundY) {
-                    particles[id].pos.y = groundY;
+                if (particles[id].pos.y < params.groundY) {
+                    particles[id].pos.y = params.groundY;
                 }
             }, Ccino::WorkGroupSize{(count + g_threadSize - 1) / g_threadSize, 1, 1});
         });
@@ -402,25 +412,29 @@ void XPBDSystem::AddBounceConstraint(Ccino::RGBuilder& rgBuilder, const Ccino::F
             rgBuilder.AddPass<"BounceConstraint">([this, &frame, particleRID, bcRID, batch, reset](Ccino::RGBuilder& rg, RID& pass) mutable {
                 auto particles = rg.ReadWrite<Particle>(particleRID, pass);
                 auto bc = rg.ReadWrite<BounceConstraint>(bcRID, pass);
-                uint32_t offset = batch.offset;
-                uint32_t count = batch.count;
                 float dt = frame.dt > 0.0f ? frame.dt : (1.0f / 60.0f);
                 float a = alpha / dt / dt;
                 float b = beta * dt * dt;
-                float gamma = a * b / dt;
+                ConstraintSolveParams params{
+                    .offset = batch.offset,
+                    .count = batch.count,
+                    .alphaTilde = a,
+                    .gamma = a * b / dt,
+                    .reset = reset,
+                };
 
-                rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Solve">([particles, bc, offset, count, a, gamma, reset]() {
+                rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Solve">([particles, bc, params]() {
                     uint32_t gid = Ccino::ComputeGlobalID.x;
-                    if (gid >= count) {
+                    if (gid >= params.count) {
                         return;
                     }
-                    uint32_t idx = offset + gid;
+                    uint32_t idx = params.offset + gid;
                     uint32_t p0 = bc[idx].particles[0];
                     uint32_t p1 = bc[idx].particles[1];
                     float w0 = particles[p0].w;
                     float w1 = particles[p1].w;
                     float lambda = bc[idx].lambda;
-                    if (reset != 0u) {
+                    if (params.reset != 0u) {
                         lambda = 0.0f;
                     }
 
@@ -432,13 +446,13 @@ void XPBDSystem::AddBounceConstraint(Ccino::RGBuilder& rgBuilder, const Ccino::F
                     float dampTerm = Ccino::Dot(grad[0], particles[p0].pos - particles[p0].prevPos)
                                    + Ccino::Dot(grad[1], particles[p1].pos - particles[p1].prevPos);
 
-                    float denom = (1.0f + gamma) * denomSum + a;
+                    float denom = (1.0f + params.gamma) * denomSum + params.alphaTilde;
                     if (denom > 1e-12f) {
-                        float dLambda = (-c - a * lambda - gamma * dampTerm) / denom;
+                        float dLambda = (-c - params.alphaTilde * lambda - params.gamma * dampTerm) / denom;
                         bc[idx].lambda = lambda + dLambda;
                         particles[p0].pos = particles[p0].pos + grad[0] * (w0 * dLambda);
                         particles[p1].pos = particles[p1].pos + grad[1] * (w1 * dLambda);
-                    } else if (reset != 0u) {
+                    } else if (params.reset != 0u) {
                         bc[idx].lambda = 0.0f;
                     }
                 }, Ccino::WorkGroupSize{(batch.count + g_threadSize - 1) / g_threadSize, 1, 1});
@@ -454,17 +468,20 @@ void XPBDSystem::AddUpdateVelocity(Ccino::RGBuilder& rgBuilder, const Ccino::Fra
         uint32_t count = obj.particleCount;
         rgBuilder.AddPass<"UpdateVelocity">([&frame, particleRID, count](Ccino::RGBuilder& rg, RID& pass) mutable {
             auto particles = rg.ReadWrite<Particle>(particleRID, pass);
-            float dt = frame.dt > 0.0f ? frame.dt : (1.0f / 60.0f);
-            float groundY = kGroundY;
+            VelocityUpdateParams params{
+                .count = count,
+                .dt = frame.dt > 0.0f ? frame.dt : (1.0f / 60.0f),
+                .groundY = kGroundY,
+            };
 
-            rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Damp">([particles, count, dt, groundY]() {
+            rg.AddCS<Ccino::ThreadGroupSize{g_threadSize, 1, 1}, "Damp">([particles, params]() {
                 uint32_t id = Ccino::ComputeGlobalID.x;
-                if (id >= count) {
+                if (id >= params.count) {
                     return;
                 }
                 if (particles[id].w > 0.0f) {
-                    Ccino::Vec3 vel = (particles[id].pos - particles[id].prevPos) / dt;
-                    if (particles[id].pos.y <= groundY + 1e-4f) {
+                    Ccino::Vec3 vel = (particles[id].pos - particles[id].prevPos) / params.dt;
+                    if (particles[id].pos.y <= params.groundY + 1e-4f) {
                         vel.x = vel.x * 0.92f;
                         vel.z = vel.z * 0.92f;
                     }

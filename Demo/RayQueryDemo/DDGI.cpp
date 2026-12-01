@@ -5,6 +5,7 @@
 #include "CcinoContext.h"
 #include "Demo/Common/Camera.h"
 #include "RHI/Context.h"
+#include "RenderGraph.h"
 #include "Texture2D.h"
 
 #include <algorithm>
@@ -407,40 +408,42 @@ namespace DDGI {
             auto outDirectLight = rg.StoreUAV<Ccino::ViewType::Float>(m_gbufferDirectLightRID, passRID);
             auto outDepth       = rg.StoreUAV<Ccino::ViewType::Float>(m_gbufferDepthRID, passRID);
 
-            const uint32_t width      = m_gbuffer.width;
-            const uint32_t height     = m_gbuffer.height;
-            const uint32_t meshCount  = m_meshCount;
-            const uint32_t lightCount = m_lightCount;
+            const Ccino::Mat4 viewProj = camera.ViewProj();
+            const GBufferParams params{
+                .viewProj    = viewProj,
+                .invViewProj = glm::inverse(viewProj),
+                .camPos      = camera.Position(),
+                .width       = m_gbuffer.width,
+                .height      = m_gbuffer.height,
+                .meshCount   = m_meshCount,
+                .lightCount  = m_lightCount,
+            };
 
-            const Ccino::Vec3 camPos      = camera.Position();
-            const Ccino::Mat4 viewProj    = camera.ViewProj();
-            const Ccino::Mat4 invViewProj = glm::inverse(viewProj);
-
-            m_cameraPos = camPos;
+            m_cameraPos = params.camPos;
 
             const Ccino::WorkGroupSize workGroupSize{
-                (width + 7u) / 8u,
-                (height + 7u) / 8u,
+                (params.width + 7u) / 8u,
+                (params.height + 7u) / 8u,
                 1u
             };
 
-            rg.AddCS<Ccino::ThreadGroupSize{8, 8, 1}, "GBuffer">([=]() {
+            rg.AddCS<Ccino::ThreadGroupSize{8, 8, 1}, "GBuffer">([sceneAS, vb, ib, meshes, lights, sceneTextures, outNormal, outAlbedo, outDirectLight, outDepth, params]() {
                 uint32_t px = Ccino::ComputeGlobalID.x;
                 uint32_t py = Ccino::ComputeGlobalID.y;
-                if (px >= width || py >= height) {
+                if (px >= params.width || py >= params.height) {
                     return;
                 }
 
                 Ccino::IVec2 coord = Ccino::IVec2(int(px), int(py));
 
                 // 像素中心 -> Vulkan NDC (y 向下, z in [0, 1]) -> 世界空间主光线
-                Ccino::Vec2 uv((float(px) + 0.5f) / float(width), (float(py) + 0.5f) / float(height));
+                Ccino::Vec2 uv((float(px) + 0.5f) / float(params.width), (float(py) + 0.5f) / float(params.height));
                 Ccino::Vec2 ndc(uv.x * 2.0f - 1.0f, uv.y * 2.0f - 1.0f);
-                Ccino::Vec4 farWorldH = invViewProj * Ccino::Vec4(ndc.x, ndc.y, 1.0f, 1.0f);
+                Ccino::Vec4 farWorldH = params.invViewProj * Ccino::Vec4(ndc.x, ndc.y, 1.0f, 1.0f);
                 Ccino::Vec3 farWorld = Ccino::Vec3(farWorldH.x, farWorldH.y, farWorldH.z) / farWorldH.w;
 
-                Ccino::Vec3 rayOrigin = camPos;
-                Ccino::Vec3 rayDir = Ccino::Normalize(farWorld - camPos);
+                Ccino::Vec3 rayOrigin = params.camPos;
+                Ccino::Vec3 rayDir = Ccino::Normalize(farWorld - params.camPos);
 
                 // 1. 每像素发射一条主光线求交
                 Ccino::RayQueryEXT rq;
@@ -470,7 +473,7 @@ namespace DDGI {
                 Ccino::Vec3 V = Ccino::Normalize(-rayDir);
 
                 // 计算与相机 ViewProj 一致的 NDC 深度, 后续 Pass 可用 invViewProj 重建 hitPos
-                Ccino::Vec4 clipPos = viewProj * Ccino::Vec4(hitPos, 1.0f);
+                Ccino::Vec4 clipPos = params.viewProj * Ccino::Vec4(hitPos, 1.0f);
                 float ndcDepth = Ccino::Clamp(clipPos.z / clipPos.w, 0.0f, 1.0f);
 
                 // 2. 通过 instId 查场景 MeshInstanceGPU 表解析几何与 PBR 材质
@@ -482,7 +485,7 @@ namespace DDGI {
                 surface.ao        = 1.0f;
                 surface.emissive  = Ccino::Vec3(0.0f, 0.0f, 0.0f);
 
-                if (instId < meshCount) {
+                if (instId < params.meshCount) {
                     MeshInstanceGPU mesh = meshes[instId];
 
                     float b0 = 1.0f - bary.x - bary.y;
@@ -544,7 +547,7 @@ namespace DDGI {
 
                 // 3. 遍历场景所有 Lights 计算直接光照 (每盏灯 1 条阴影光线 + Cook-Torrance BRDF)
                 Ccino::Vec3 directColor = surface.emissive;
-                for (uint32_t li = 0u; li < lightCount; ++li) {
+                for (uint32_t li = 0u; li < params.lightCount; ++li) {
                     Light light = lights[li];
                     Ccino::Vec3 L(0.0f, 1.0f, 0.0f);
                     Ccino::Vec3 rad = light.radiance;
@@ -596,7 +599,9 @@ namespace DDGI {
     }
 
     void DDGIContext::AddAtlasCapturePass(Ccino::Context& context, Ccino::RGBuilder& builder) {
+        builder.AddPass<"AtlasCapturePass">([&](Ccino::RGBuilder& builder, RID pass){
 
+        });
     }
 
     void DDGIContext::AddBlendOctPass(Ccino::Context& context, Ccino::RGBuilder& builder) {

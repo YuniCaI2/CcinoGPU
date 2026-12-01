@@ -53,7 +53,7 @@ namespace Ccino {
         std::vector<ShaderUniformDataBinding> GetUniformDataBindings(const clang::LambdaExpr* lambdaExpr, clang::ASTContext& context);
 
         //Binding
-        std::unique_ptr<GLSL::UniformBinding> GenerateUniformDataReference(const clang::LambdaExpr* lambdaExpr, clang::ASTContext& context); 
+        std::unique_ptr<GLSL::UniformBinding> GenerateUniformDataReference(const clang::LambdaExpr* lambdaExpr, clang::ASTContext& context);
         std::unique_ptr<GLSL::OutBinding> GenerateOutBinding(const clang::LambdaExpr* lambdaExpr, clang::ASTContext& context);
 
 
@@ -97,6 +97,7 @@ namespace Ccino {
 
         //IR Gen
         UniformDataType GetUniformDataType(clang::QualType type);
+        UniformTypeInfo GetUniformTypeInfo(clang::QualType type, bool inStruct);
 
         static std::string GenerateNumString();
 

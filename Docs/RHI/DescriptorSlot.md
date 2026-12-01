@@ -6,14 +6,14 @@ DescriptorSlot 是 Ccino 绑定层的消费端。它只依赖 Vulkan 1.2 核心�
 
 - **Buffer**：全部通过 BDA（Buffer Device Address）访问，不占用 Descriptor。
 - **Texture / Sampler**：放在一个全局 DescriptorSet 的 `descriptor_indexing` 数组里，Shader 用数组索引访问。Sampler 在 `Init` 时整表写入；2D 的 SampledImage / StorageImage 在 `BindTexture2DSRV` / `BindTexture2DUAV` 时分配索引并写入。
-- **Binding**：一次 Dispatch 要用的资源和常量由一个 `DescriptorSlotBinding` 描述。它有一组 UniformBuffer，数量和飞行帧一致，按 std140 存放 Buffer 的 BDA、Sampler / Texture 的数组索引和常量参数。
+- **Binding**：一次 Dispatch 要用的资源和常量由一个 `DescriptorSlotBinding` 描述。它有一组 UniformBuffer，数量和飞行帧一致，按 `scalar`（`GL_EXT_scalar_block_layout`）存放 Buffer 的 BDA、Sampler / Texture 的数组索引和常量参数。
 - **PushConstant**：只推送当前飞行帧那份 UniformBuffer 的 BDA（8 字节）。
 
 ```
 vkCmdPushConstants: PushConstant[0..8) = 当前飞行帧 UniformBuffer 的 BDA
         │
         ▼
-Binding 的 UniformBuffer（std140）
+Binding 的 UniformBuffer（scalar）
   params     : uint64_t BDA  ──►  Params Buffer
   data       : uint64_t BDA  ──►  Data Buffer
   multiplier : uint           常量直接存值
@@ -41,16 +41,16 @@ Binding 的 UniformBuffer（std140）
 
 ### 布局
 ```cpp
-using DescriptorSlotLayout = std::vector<std::pair<std::string, UniformDataType>>;
+using DescriptorSlotLayout = std::vector<UniformData>;
 ```
 
-- 字段顺序就是 UniformBuffer 中成员的顺序，对应 Shader 里 Slot 结构体的成员声明顺序。顺序是 CPU 和 Shader 之间唯一的约定，由 Ccino 编译后同时生成两边。
-- 偏移按 **std140** 计算，Shader 里的 Slot 结构体必须声明为 `std140`：
-  - 标量的大小和对齐都是 N（double 为 8）。
-  - `vec2` 对齐 2N；`vec3` 和 `vec4` 对齐 4N。`vec3` 的大小是 12，后面可以紧跟一个标量。
-  - `matCxR` 看成 C 个 `vecR`，列步长向上取整到 16。所以 `mat3` 是 48 字节，`mat3x2` 每列也占 16 字节。
-  - 整个块的大小按 16 字节补齐。
-- `Buffer` 字段占 8 字节，存的是 BDA。`SampledImage` / `StorageImage` / `Sampler` 字段占 4 字节，存的是全局 DescriptorSet 中的数组索引。
+- 字段顺序就是 UniformBuffer 中成员的顺序，对应 Shader 里 `UniformData` / `Slot` 结构体的成员声明顺序。顺序是 CPU 和 Shader 之间唯一的约定，由 Ccino 编译后同时生成两边。
+- 偏移按 **scalar**（`GL_EXT_scalar_block_layout`）计算，Shader 里的 Slot 结构体必须声明为 `scalar`：
+  - 标量的大小和对齐都是 N（`bool` 在 GLSL 中占 4 字节，对齐 4；`double` / `uint64_t` 为 8）。
+  - 向量和矩阵的基础对齐等于其分量标量对齐（4 或 8），不额外插入列间 padding。
+  - 常量与自定义结构体统一为 `UniformDataType::Param`（仅 `bool`/`bvec` 为 `UniformDataType::Bool`），由反射阶段或 `UniformData::Param<T>` 填入 `UniformTypeInfo{size, alignment}`（`size` 为不含尾部填充的标量数据大小，`alignment` 为成员最大对齐），数组步长为 `AlignUp(size, alignment)`，数组总跨度为 `stride * (count - 1) + size`。
+  - 整个块的大小按 8 字节补齐。
+- `Buffer` / `AccelerationStructure` 字段占 8 字节，存的是 BDA。`SampledImage` / `StorageImage` / `Sampler` 字段占 4 字节，存的是全局 DescriptorSet 中的数组索引。
 - 字段名不能重复，否则创建 Binding 时会抛异常。
 - 布局只是一个类似模板的结构，不和资源挂钩。`DescriptorSlotBinding::GetOffsetsTable` 可以单独用来计算偏移。
 
@@ -59,6 +59,7 @@ using DescriptorSlotLayout = std::vector<std::pair<std::string, UniformDataType>
 ```glsl
 #version 460
 #extension GL_EXT_buffer_reference : require
+#extension GL_EXT_scalar_block_layout : require
 
 //全局DescriptorSet (set 0)。CodeGenerator 的 TextureBinding::EmitGLSL 会输出这些声明。
 //layout(set = 0, binding = 0) uniform sampler globalSamplers[];
@@ -69,16 +70,16 @@ using DescriptorSlotLayout = std::vector<std::pair<std::string, UniformDataType>
 //layout(set = 0, binding = 2) uniform iimage2D globalIImages[];
 //layout(set = 0, binding = 2) uniform uimage2D globalUImages[];
 
-layout(buffer_reference, std140, buffer_reference_align = 16) readonly buffer Params {
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Params {
     uint multiplier;
 };
 
-layout(buffer_reference, std430, buffer_reference_align = 4) buffer Data {
+layout(buffer_reference, scalar, buffer_reference_align = 4) buffer Data {
     uint values[];
 };
 
-//和DescriptorSlotLayout 的字段顺序一致, 按std140 排布
-layout(buffer_reference, std140, buffer_reference_align = 16) readonly buffer Slot {
+//和DescriptorSlotLayout 的字段顺序一致, 按scalar 排布
+layout(buffer_reference, scalar, buffer_reference_align = 8) readonly buffer Slot {
     Params params; //UniformDataType::Buffer
     Data data;     //UniformDataType::Buffer
 };
@@ -95,7 +96,7 @@ void main() {
 ```
 
 - `push_constant` 里只有 Slot 指针，PipelineLayout 的 PushConstant 范围也只有这 8 字节。
-- Slot 的 `buffer_reference_align` 写 16。UniformBuffer 的 BDA 会在创建时检查是否 16 字节对齐。
+- Slot 的 `buffer_reference_align` 写 8。UniformBuffer 的 BDA 会在创建时检查是否 8 字节对齐。
 - 示例见 `Tests/Shaders/compute_pipeline_test.comp`（Buffer）和 `Tests/Shaders/bind_param_test.comp`（各种常量）。修改后用 `glslc --target-env=vulkan1.3` 重新生成同目录下的 spv。
 
 
@@ -108,8 +109,8 @@ descriptorSlot.Init(&context);
 const DescriptorSlotLayout layout = {
     {"params", UniformDataType::Buffer},
     {"data", UniformDataType::Buffer},
-    {"scale", UniformDataType::Float},
-    {"transform", UniformDataType::Mat4},
+    UniformData::Param<float>("scale"),
+    UniformData::Param<glm::mat4>("transform"),
 };
 
 DescriptorSlotBinding binding = descriptorSlot.CreateSlotBinding(layout);
@@ -131,10 +132,10 @@ descriptorSlot.Update();
 descriptorSlot.Destroy();
 ```
 
-`BindParam` 支持 `bool`、`int32_t`、`uint32_t`、`float`、`double`，以及 `Utils/CcinoType.h` 中的全部向量和矩阵类型：
+`BindParam` 支持 `bool`、`int32_t`、`uint32_t`、`int64_t`、`uint64_t`、`float`、`double`、`Utils/CcinoType.h` 中的全部向量和矩阵类型，以及无 `bool` 且与 GLSL `scalar` 布局一致的自定义结构体：
 - `bool` 和 `bvec` 会展开成每个分量 4 字节的 `uint32_t`。
-- 矩阵按列写入，跳过列之间的 padding。
-- 不支持的 C++ 类型（如 `size_t`、`int64_t`）在编译期报错。
+- 其余值类型和自定义结构体在 `scalar` 布局下与 C++ 内存布局一致，直接按 `UniformTypeInfo::size` 拷贝。
+- 不支持的 C++ 类型（如 `char`、`short`、指针或非平凡可拷贝类型）在编译期报错。
 - 类型和布局不一致、字段名不存在时抛异常。
 - `SampledImage` / `StorageImage` / `Sampler` 字段也可以直接用 `uint32_t` 写入索引。
 
