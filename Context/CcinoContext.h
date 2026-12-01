@@ -39,7 +39,6 @@ namespace Ccino {
         RHI::Context& GetRHIContext() { return m_rhiContext; }
 
 
-
     private:
         std::unordered_map<std::string , std::unique_ptr<RGBuilder>> m_rgBuilders;
         RHI::Context m_rhiContext;
