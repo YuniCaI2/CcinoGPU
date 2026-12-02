@@ -9,6 +9,7 @@
 #include "RHI/DescriptorSlotBinding.h"
 #include "ShaderStruct/UniformData.h"
 
+#include <array>
 #include <concepts>
 #include <functional>
 #include <memory>
@@ -27,6 +28,7 @@ namespace Ccino::RHI {
 
     class Core;
     class CommandContext;
+    class Debug;
     class DescriptorSlot;
     class Swapchain;
 
@@ -243,6 +245,7 @@ namespace Ccino::RHI {
         VkBuffer GetVkBuffer(RID rid) {return m_buffers.Get(rid)->buffer;}
 
         Core& GetCore() { return *m_core; }
+        const Debug& GetDebug() const { return *m_debug; }
 
 
         //Semphore
@@ -305,6 +308,10 @@ namespace Ccino::RHI {
         //返回本次渲染的 renderArea 尺寸, 供 Viewport / Scissor 使用
         VkExtent2D BeginRendering(VkCommandBuffer commandBuffer, const RenderDesc& renderingInfo);
         void EndRendering(VkCommandBuffer commandBuffer);
+        //Debug 标签: 受 USE_VALIDATION_LAYERS 控制
+        void BeginDebugLabel(VkCommandBuffer commandBuffer, const char* name,
+            const std::array<float, 4>& color = {1.0f, 1.0f, 1.0f, 1.0f}) const;
+        void EndDebugLabel(VkCommandBuffer commandBuffer) const;
         void SubmitCommandBuffer(CommandQueueType queueType, const std::vector<CommandContext::CommandBuffer>& commandBuffers, uint64_t signalValue = 0,
             const std::vector<RID>& waitSemaphores = {}, const std::vector<RID>& signalSemaphores = {}, const std::vector<VkPipelineStageFlags2> pipelineStageFlags = {});
         //waitSemaphores 不给默认值, 否则省略信号量的调用会和RID 版本产生重载歧义
@@ -369,6 +376,7 @@ namespace Ccino::RHI {
         //其实这里需要使用unique比较合适，然后前向声明
         std::unique_ptr<Core> m_core;
         std::unique_ptr<CommandContext> m_commandContext;
+        std::unique_ptr<Debug> m_debug;
         std::unique_ptr<DescriptorSlot> m_descriptorSlot;
         std::unique_ptr<Swapchain> m_swapchain;
 

@@ -2,6 +2,7 @@
 #include "Context.h"
 #include "RHI/ComputePipeline.h"
 #include "RHI/Core.h"
+#include "RHI/Debug.h"
 #include "RHI/DescriptorSlot.h"
 #include "RHI/RHIStruct.h"
 #include "RHI/Swapchain.h"
@@ -295,6 +296,7 @@ namespace Ccino::RHI {
     Context::Context()
         : m_core(std::make_unique<Core>())
         , m_commandContext(std::make_unique<CommandContext>())
+        , m_debug(std::make_unique<Debug>())
         , m_descriptorSlot(std::make_unique<DescriptorSlot>())
         , m_swapchain(std::make_unique<Swapchain>()) {}
 
@@ -302,6 +304,7 @@ namespace Ccino::RHI {
 
     void Context::Init(const RHISettings& settings) {
         m_core->Init(settings);
+        m_debug->Init(m_core.get());
         m_flightFrameCount = std::max(settings.flightFrameCount, 1u); //飞行帧数用来处理资源和同步的分配
         m_currentFrameIndex = 0;
         m_commandContext->Init(m_core->GetVkDevice(), {
@@ -447,6 +450,7 @@ namespace Ccino::RHI {
         DescriptorSlot::DestroyGlobal();
         DestroyGlobalTimelineSemaphore();
         m_commandContext->Destroy();
+        m_debug->Destroy();
         m_core->Destroy();
     }
 
@@ -2054,6 +2058,14 @@ namespace Ccino::RHI {
 
     void Context::EndRendering(VkCommandBuffer commandBuffer) {
         vkCmdEndRendering(commandBuffer);
+    }
+
+    void Context::BeginDebugLabel(VkCommandBuffer commandBuffer, const char* name, const std::array<float, 4>& color) const {
+        m_debug->Begin(commandBuffer, name, color);
+    }
+
+    void Context::EndDebugLabel(VkCommandBuffer commandBuffer) const {
+        m_debug->End(commandBuffer);
     }
 
     void Context::SubmitCommandBuffer(CommandQueueType queueType, const std::vector<CommandContext::CommandBuffer>& commandBuffers, uint64_t signalValue, const std::vector<RID>& waitSemaphores, const std::vector<RID>& signalSemaphores, const std::vector<VkPipelineStageFlags2> pipelineStageFlags) {

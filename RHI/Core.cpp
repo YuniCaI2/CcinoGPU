@@ -151,6 +151,7 @@ namespace Ccino::RHI {
         }
     }
 
+#if USE_VALIDATION_LAYERS
     //Debug
     VKAPI_ATTR VkBool32 VKAPI_CALL DebugUtilsMessageCallback(VkDebugUtilsMessageSeverityFlagBitsEXT messageSeverity, VkDebugUtilsMessageTypeFlagsEXT messageType, const VkDebugUtilsMessengerCallbackDataEXT* pCallbackData, void* pUserData) {
         //全部发送
@@ -166,6 +167,7 @@ namespace Ccino::RHI {
         debug.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
         debug.pfnUserCallback = DebugUtilsMessageCallback;
     }
+#endif
 
 
     void Core::CreateInstance(const std::vector<const char*>& requiredExtensions) {
@@ -199,15 +201,14 @@ namespace Ccino::RHI {
         createInfo.pApplicationInfo = &appInfo;
 
 
+#if USE_VALIDATION_LAYERS
         VkDebugUtilsMessengerCreateInfoEXT debugInfo = {};
-        if (USE_VALIDATION_LAYERS) {
-            SetupDebuggingMessengerCreateInfo(debugInfo);
-            createInfo.pNext = &debugInfo;
+        SetupDebuggingMessengerCreateInfo(debugInfo);
+        createInfo.pNext = &debugInfo;
 
-            //增加Debug的扩展
-            instanceExtensions.emplace_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
-
-        } 
+        //增加Debug的扩展
+        instanceExtensions.emplace_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+#endif
 
         //检测外部的扩展是否可用
         for (const char* extension : requiredExtensions) {
@@ -221,25 +222,25 @@ namespace Ccino::RHI {
             createInfo.ppEnabledExtensionNames = instanceExtensions.data();
         } 
 
+#if USE_VALIDATION_LAYERS
         const char* validationLayerName = "VK_LAYER_KHRONOS_validation";
-        if (USE_VALIDATION_LAYERS) {
-            bool validationLayerFound = false;
-            uint32_t layoutCount = 0;
-            vkEnumerateInstanceLayerProperties(&layoutCount, nullptr);
-            std::vector<VkLayerProperties> layoutProperties(layoutCount);
-            vkEnumerateInstanceLayerProperties(&layoutCount, layoutProperties.data());
-            for (uint32_t i = 0; i < layoutCount; i++) {
-                if (strcmp(layoutProperties[i].layerName, validationLayerName) == 0) {
-                    createInfo.enabledLayerCount = 1;
-                    createInfo.ppEnabledLayerNames = &validationLayerName;
-                    validationLayerFound = true;
-                    break;
-                }
-            }
-            if (!validationLayerFound) {
-                throw std::runtime_error("Validation layer " + std::string(validationLayerName) + " is not supported");
+        bool validationLayerFound = false;
+        uint32_t layoutCount = 0;
+        vkEnumerateInstanceLayerProperties(&layoutCount, nullptr);
+        std::vector<VkLayerProperties> layoutProperties(layoutCount);
+        vkEnumerateInstanceLayerProperties(&layoutCount, layoutProperties.data());
+        for (uint32_t i = 0; i < layoutCount; i++) {
+            if (strcmp(layoutProperties[i].layerName, validationLayerName) == 0) {
+                createInfo.enabledLayerCount = 1;
+                createInfo.ppEnabledLayerNames = &validationLayerName;
+                validationLayerFound = true;
+                break;
             }
         }
+        if (!validationLayerFound) {
+            throw std::runtime_error("Validation layer " + std::string(validationLayerName) + " is not supported");
+        }
+#endif
 
         if (vkCreateInstance(&createInfo, nullptr, &m_instance) != VK_SUCCESS) {
             throw std::runtime_error("Failed to create instance");
@@ -462,6 +463,12 @@ namespace Ccino::RHI {
     }
 
     void Core::DestroyInstance() {
+#if USE_VALIDATION_LAYERS
+        vkCmdBeginDebugUtilsLabelEXT = nullptr;
+        vkCmdEndDebugUtilsLabelEXT = nullptr;
+        vkCreateDebugUtilsMessengerEXT = nullptr;
+        vkDestroyDebugUtilsMessengerEXT = nullptr;
+#endif
         if (m_instance != VK_NULL_HANDLE) {
             vkDestroyInstance(m_instance, nullptr);
             m_instance = VK_NULL_HANDLE;
@@ -525,6 +532,18 @@ namespace Ccino::RHI {
         loadDeviceFunc(vkGetAccelerationStructureBuildSizesKHR,    "vkGetAccelerationStructureBuildSizesKHR");
         loadDeviceFunc(vkCmdBuildAccelerationStructuresKHR,        "vkCmdBuildAccelerationStructuresKHR");
         loadDeviceFunc(vkGetAccelerationStructureDeviceAddressKHR, "vkGetAccelerationStructureDeviceAddressKHR");
+
+#if USE_VALIDATION_LAYERS
+        // 4. Debug Utils (VK_EXT_debug_utils, Instance 扩展)
+        auto loadInstanceFunc = [this](auto& fnPtr, const char* name) {
+            fnPtr = reinterpret_cast<std::remove_reference_t<decltype(fnPtr)>>(vkGetInstanceProcAddr(m_instance, name));
+            if (fnPtr == nullptr) {
+                throw std::runtime_error(std::string("Failed to load instance function: ") + name);
+            }
+        };
+        loadInstanceFunc(vkCmdBeginDebugUtilsLabelEXT, "vkCmdBeginDebugUtilsLabelEXT");
+        loadInstanceFunc(vkCmdEndDebugUtilsLabelEXT,   "vkCmdEndDebugUtilsLabelEXT");
+#endif
     }
 
     void Core::SetDebugging(VkInstance instance) {
@@ -532,8 +551,7 @@ namespace Ccino::RHI {
         vkCreateDebugUtilsMessengerEXT = (PFN_vkCreateDebugUtilsMessengerEXT) vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT");
         vkDestroyDebugUtilsMessengerEXT = (PFN_vkDestroyDebugUtilsMessengerEXT) vkGetInstanceProcAddr(instance, "vkDestroyDebugUtilsMessengerEXT");
 
-
-        if (vkCreateDebugUtilsMessengerEXT != nullptr) {
+        if (vkCreateDebugUtilsMessengerEXT == nullptr || vkDestroyDebugUtilsMessengerEXT == nullptr) {
             throw std::runtime_error("Failed to create debug utils messenger");
         }
 
@@ -542,8 +560,9 @@ namespace Ccino::RHI {
         if (vkCreateDebugUtilsMessengerEXT(instance, &debugInfo, nullptr, &m_debugMessenger) != VK_SUCCESS) {
             throw std::runtime_error("Failed to create debug utils messenger");
         }
+#else
+        (void)instance;
 #endif
-
     }
 
     void Core::DestroyDebugCallback(VkInstance instance) {
@@ -552,6 +571,8 @@ namespace Ccino::RHI {
             vkDestroyDebugUtilsMessengerEXT(instance, m_debugMessenger, nullptr);
             m_debugMessenger = VK_NULL_HANDLE;
         }
+#else
+        (void)instance;
 #endif
     }
 }

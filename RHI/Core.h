@@ -8,10 +8,12 @@
 
 #include "RHI/RHIStruct.h"
 
-#ifdef NDEBUG
-    #define USE_VALIDATION_LAYERS 1
-#else
-    #define USE_VALIDATION_LAYERS 1
+#ifndef USE_VALIDATION_LAYERS
+    #ifdef NDEBUG
+        #define USE_VALIDATION_LAYERS 1
+    #else
+        #define USE_VALIDATION_LAYERS 1
+    #endif
 #endif
 
 #define VULKAN_CHECK(expr) do { \
@@ -89,6 +91,12 @@ namespace Ccino::RHI {
         PFN_vkGetAccelerationStructureBuildSizesKHR    vkGetAccelerationStructureBuildSizesKHR    = nullptr;
         PFN_vkCmdBuildAccelerationStructuresKHR        vkCmdBuildAccelerationStructuresKHR        = nullptr;
         PFN_vkGetAccelerationStructureDeviceAddressKHR vkGetAccelerationStructureDeviceAddressKHR = nullptr;
+
+#if USE_VALIDATION_LAYERS
+        // VK_EXT_debug_utils 扩展函数指针
+        PFN_vkCmdBeginDebugUtilsLabelEXT vkCmdBeginDebugUtilsLabelEXT = nullptr;
+        PFN_vkCmdEndDebugUtilsLabelEXT   vkCmdEndDebugUtilsLabelEXT   = nullptr;
+#endif
 
     private:
         VkInstance m_instance = VK_NULL_HANDLE;

@@ -4,6 +4,7 @@
 #include "Pass.h"
 #include "RGResource.h"
 #include "RHI/Context.h"
+#include "RHI/Debug.h"
 #include "ResourceConcept.h"
 #include "ShaderStruct/ShaderCommon.h"
 #include "ShaderStruct/UniformData.h"
@@ -20,6 +21,10 @@
 #include <variant>
 #include <iostream>
 namespace {
+    //RenderDoc 中 Pass 标签的颜色, 按 Pass 类型区分
+    constexpr Ccino::RHI::DebugLabelColor kGraphicsPassLabelColor = {0.25f, 0.75f, 0.35f, 1.0f};
+    constexpr Ccino::RHI::DebugLabelColor kComputePassLabelColor  = {0.30f, 0.55f, 0.95f, 1.0f};
+
     VkAttachmentLoadOp ToVkLoadOp(Ccino::LoadOp loadOp) {
         switch (loadOp) {
         case Ccino::LoadOp::Load: return VK_ATTACHMENT_LOAD_OP_LOAD;
@@ -652,6 +657,7 @@ namespace Ccino {
         if (m_timeline.empty()) {
             return;
         }
+        RHI::ScopedDebugLabel graphLabel(m_context->GetDebug(), commandBuffer, "RenderGraph");
         //TODO: 不全部绑定
         m_context->BindDescriptorSet(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE);
         m_context->BindDescriptorSet(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS);
@@ -725,6 +731,9 @@ namespace Ccino {
                     std::cerr << "RGBuilder: shader variant '" << shaderKey << "' is not found, pass skipped\n";
                     continue;
                 }
+                //RenderDoc 事件树中按 PassName 分组, RAII 保证下面 continue 分支也能正确 End
+                RHI::ScopedDebugLabel passLabel(m_context->GetDebug(), commandBuffer, pass->passName.c_str(),
+                    pass->passType == RGPassTypeFlagBits::Graphics ? kGraphicsPassLabelColor : kComputePassLabelColor);
                 //资源映射
                 auto& shaderIR = ShaderIRRegistry::Instance()[shaderKey];
                 auto& variant = pass->variants.at(shaderKey);
