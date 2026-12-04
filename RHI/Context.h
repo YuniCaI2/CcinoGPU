@@ -180,7 +180,7 @@ namespace Ccino::RHI {
     //构建TLAS用,这里先不要剔除
     struct ASInstanceInfo {
         Ccino::Mat4 transform{1.0f};
-        RID blas = RID::Invalid();    
+        RID blas = RID::Invalid();
         uint32_t customIndex = 0; //这里最大是24位
         bool bCulling = false; //双面渲染
     };
@@ -268,6 +268,8 @@ namespace Ccino::RHI {
         RID CreateTexture(const TextureCreateInfo& createInfo);
         void DestroyTexture(RID rid);
         void TransitionTextureLayout(RID rid, VkImageLayout newLayout);
+        //这里的粒度比较粗，TODO: 实现subresource 同步
+        void ClearTextureToColor(RID rid, VkClearColorValue clearValue);
         VkImage GetVkImage(const RID& rid) { return m_textures.Get(rid)->image; }
         uint32_t GetTextureSize(RID rid);
         VkFormat GetFormat(const RID& textureRID) {return m_textures.Get(textureRID)->format;}

@@ -1,5 +1,6 @@
 #include "RHI/Context.h"
 #include "Context.h"
+#include "RHI/Command.h"
 #include "RHI/ComputePipeline.h"
 #include "RHI/Core.h"
 #include "RHI/Debug.h"
@@ -207,7 +208,7 @@ namespace Ccino::RHI {
                 access = VK_ACCESS_2_TRANSFER_READ_BIT;
                 break;
             case VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL:
-                stage = VK_PIPELINE_STAGE_2_COPY_BIT;
+                stage = VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT;
                 access = VK_ACCESS_2_TRANSFER_WRITE_BIT;
                 break;
             case VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:
@@ -1517,6 +1518,44 @@ namespace Ccino::RHI {
         texture->layout = newLayout;
         texture->lastQueue = CommandQueueType::GRAPHICS;
         texture->lastTimelineValue = signalValue;
+    }
+
+    void Context::ClearTextureToColor(RID rid, VkClearColorValue clearValue) {
+        auto* tex = m_textures.Get(rid);
+        if (tex == nullptr) {
+            throw std::runtime_error("Texture was destroyed");
+        }
+        //需要Wait下
+        auto newQueueType = tex->lastQueue;
+        if (tex->lastTimelineValue != 0 && tex->lastQueue == CommandQueueType::TRANSFER) {
+            WaitResource<VulkanTexture>(rid);
+            newQueueType = CommandQueueType::GRAPHICS; //这里是默认的GRAPHICS 不知道有别的好的设置否
+        }
+
+        CommandContext::CommandBuffer& commandBuffer = GetCommandBuffer(newQueueType);
+        auto barrier = MakeLayoutBarrier(tex->image, tex->format, tex->layout, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            tex->mipLevels == 0 ? VK_REMAINING_MIP_LEVELS : tex->mipLevels,
+            tex->arrayLayers == 0 ? VK_REMAINING_ARRAY_LAYERS : tex->arrayLayers);
+        //这里使用Barrier插入处理
+        StartRecording(commandBuffer);
+        VkDependencyInfo dependency{};
+        dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dependency.imageMemoryBarrierCount = 1;
+        dependency.pImageMemoryBarriers = &barrier;
+        vkCmdPipelineBarrier2(commandBuffer.commandBuffer, &dependency);
+        VkImageSubresourceRange range = {};
+
+        range.aspectMask = ImageAspect(tex->format);
+        range.baseMipLevel = 0;
+        range.levelCount = tex->mipLevels == 0 ? VK_REMAINING_MIP_LEVELS : tex->mipLevels;
+        range.baseArrayLayer = 0;
+        range.layerCount = tex->arrayLayers == 0 ? VK_REMAINING_ARRAY_LAYERS : tex->arrayLayers;
+        vkCmdClearColorImage(commandBuffer.commandBuffer, tex->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1, &range);
+        EndRecording(commandBuffer);
+        const uint64_t signalValue = SubmitCommandBufferTracked(newQueueType, true,{commandBuffer}, 0, {}, {}, {});
+        tex->layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        tex->lastTimelineValue = signalValue;
+        tex->lastQueue = newQueueType;
     }
 
     uint32_t Context::GetTextureSize(RID rid) {

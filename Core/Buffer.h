@@ -38,10 +38,6 @@ namespace Ccino {
             return buffer;
         }
 
-
-
-
-
         void Delete();
 
         //刷新对象
