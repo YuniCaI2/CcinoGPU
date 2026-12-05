@@ -103,21 +103,24 @@ namespace Ccino::RHI {
     }
 
     DescriptorSlotBinding::DescriptorSlotBinding(DescriptorSlotBinding&& other) noexcept
-        : m_slotContext(std::exchange(other.m_slotContext, nullptr)),
+        : m_boundTextures(std::move(other.m_boundTextures)),
+          isRelease(std::exchange(other.isRelease, true)),
+          m_slotContext(std::exchange(other.m_slotContext, nullptr)),
           m_context(std::exchange(other.m_context, nullptr)),
           m_uniformOffsets(std::move(other.m_uniformOffsets)),
           m_uniformData(std::move(other.m_uniformData)),
           m_uniformBufferSize(std::exchange(other.m_uniformBufferSize, 0)),
           m_uniformBuffers(std::move(other.m_uniformBuffers)),
           m_uniformBufferAddresses(std::move(other.m_uniformBufferAddresses)),
-          m_frameDirty(std::move(other.m_frameDirty)),
-          m_boundTextures(std::move(other.m_boundTextures)) {
+          m_frameDirty(std::move(other.m_frameDirty)) {
         //被移动的对象m_slotContext 为空, 析构时什么都不释放
     }
 
     DescriptorSlotBinding& DescriptorSlotBinding::operator=(DescriptorSlotBinding&& other) noexcept {
         if (this != &other) {
             Release();
+            // TRIDArray 复用已 Release 的槽位时，新 binding 仍须在销毁时释放。
+            isRelease = std::exchange(other.isRelease, true);
             m_slotContext = std::exchange(other.m_slotContext, nullptr);
             m_context = std::exchange(other.m_context, nullptr);
             m_uniformOffsets = std::move(other.m_uniformOffsets);

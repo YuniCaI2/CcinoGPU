@@ -409,11 +409,11 @@ namespace Ccino
         // 3. 生成 Struct Decl 和 Function Decl，使用 RecursiveASTVisitor 并且 Emit
         LambdaInnerCollector innerCollector(&astGenerator);
         innerCollector.TraverseStmt(lambda->getBody());
+        // 自由函数也可以调用 Viewer::Load/Sample；全局纹理数组必须在函数体之前声明。
+        astGlsl += GLSL::TextureBinding{}.EmitGLSL();
         astGlsl += astGenerator.EmitDeclGraph();
 
-        // 4. Emit Texture / Uniform Binding 与 PushConstant
-        GLSL::TextureBinding textureBinding;
-        astGlsl += textureBinding.EmitGLSL();
+        // 4. Emit Uniform Binding 与 PushConstant
         if (uniformBinding) {
             astGlsl += uniformBinding->EmitGLSL();
         }
@@ -500,13 +500,9 @@ namespace Ccino
         LambdaInnerCollector innerCollector(&astGenerator);
         innerCollector.TraverseStmt(vsLambda->getBody());
         innerCollector.TraverseStmt(fsLambda->getBody());
-        auto declGraph = astGenerator.EmitDeclGraph();
-        vsGLSL += declGraph;
-        fsGLSL += declGraph;
-
-        GLSL::TextureBinding textureBinding;
-        vsGLSL += textureBinding.EmitGLSL();
-        fsGLSL += textureBinding.EmitGLSL();
+        const auto declarations = GLSL::TextureBinding{}.EmitGLSL() + astGenerator.EmitDeclGraph();
+        vsGLSL += declarations;
+        fsGLSL += declarations;
         //生成Binding
 
         if (!allUniformBindGLSL->fields.empty()) {
