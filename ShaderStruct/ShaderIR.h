@@ -52,7 +52,17 @@ namespace Ccino {
     };
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShaderVariant, code, size, spvPath)
 
+    struct ShaderMeta {
+        uint64_t mtime;
+        std::string cppSourcePath; //这里的路径是相对路径
+        std::unordered_map<std::string, uint64_t> dependencyPaths; //相对于当前path的路径
+    };
+
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShaderMeta, mtime, cppSourcePath, dependencyPaths)
+
     struct ShaderIR {
+        ShaderMeta meta;
+
         std::string passName;
         PassType passType;
 
@@ -78,7 +88,7 @@ namespace Ccino {
         std::string fsSpvPath;
 
     };
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShaderIR,
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(ShaderIR, meta,
         passName, passType, descriptorSlotLayout, csUniformDataBindings, vsUniformDataBindings, fsUniformDataBindings,
         cs, vs, fs, csSize, vsSize, fsSize, csSpvPath, vsSpvPath, fsSpvPath)
 

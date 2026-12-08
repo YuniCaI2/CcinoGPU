@@ -1,5 +1,6 @@
 #include "CppParser.h"
 #include "ASTGenerator.h"
+#include "CodeGenerator/GloabalShaderTable.h"
 #include "Utils/ThreadPoo.h"
 #include "GLSLAST.h"
 #include "ShaderStruct/ShaderCommon.h"
@@ -19,11 +20,14 @@
 #include <clang/AST/Type.h>
 #include <clang/ASTMatchers/ASTMatchFinder.h>
 #include <clang/ASTMatchers/ASTMatchers.h>
+#include <clang/Basic/FileEntry.h>
+#include <clang/Basic/SourceManager.h>
 #include <clang/Tooling/ArgumentsAdjusters.h>
 #include <clang/Tooling/CompilationDatabase.h>
 #include <clang/Tooling/JSONCompilationDatabase.h>
 #include <clang/Tooling/Tooling.h>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <mutex>
 #include <stdexcept>
@@ -38,6 +42,56 @@
 #include <utility>
 
 namespace {
+    //翻译单元级依赖检索, 第一个是翻译单源主文件CppSource
+    inline Ccino::ShaderMeta CollectTUShaderMeta(const clang::SourceManager& sm, const std::filesystem::path& projectRoot) {
+            std::unordered_set<std::string> seen;
+            std::vector<std::string> deps;
+            const std::string normalizedRoot = std::filesystem::weakly_canonical(projectRoot).lexically_normal().generic_string();
+
+            for (unsigned i = 0, n = sm.local_sloc_entry_size(); i < n; ++i) {
+                const clang::SrcMgr::SLocEntry& entry = sm.getLocalSLocEntry(i);
+                if (!entry.isFile()) {
+                    continue;
+                }
+                const clang::SrcMgr::FileInfo& fileInfo = entry.getFile();
+                // 过滤掉系统头文件（C_System / C_ExternCSystem）
+                if (fileInfo.getFileCharacteristic() != clang::SrcMgr::C_User) {
+                    continue;
+                }
+                const clang::FileEntry* fe = sm.getFileEntryForSLocEntry(entry);
+                if (!fe) {
+                    continue;
+                }
+                llvm::StringRef rawName = fe->tryGetRealPathName();
+                if (rawName.empty()) {
+                    throw std::runtime_error("FileEntry has no real path!");
+                }
+                std::filesystem::path absPath = std::filesystem::weakly_canonical(rawName.str()); //标准化并且转换为绝对路径
+                std::string genericPath = absPath.generic_string();
+                // 过滤非项目目录或第三方目录
+                if (genericPath.find("/ThirdPart/") != std::string::npos) {
+                    continue;
+                }
+                if (!genericPath.starts_with(normalizedRoot)) {
+                    continue;
+                }
+                std::string relPath = std::filesystem::relative(absPath, projectRoot).generic_string(); //相对Project的路径
+                if (seen.insert(relPath).second) {
+                    deps.push_back(std::move(relPath));
+                }
+            }
+
+            Ccino::ShaderMeta meta;
+            std::string projectPath = CCINO_PROJECT_DIR;
+            meta.mtime = Ccino::GlobalShaderTableManager::GetFileMtimeNs(projectRoot / std::filesystem::path(deps[0]));
+            meta.cppSourcePath = deps.empty() ? "" : deps[0];
+            meta.dependencyPaths = {};
+            for (int i = 1; i < deps.size(); ++i) {
+                meta.dependencyPaths[deps[i]] = Ccino::GlobalShaderTableManager::GetFileMtimeNs(projectRoot / std::filesystem::path(deps[i]));
+            }
+            return meta;
+    }
+
     inline std::string ExtractMethodDeclFixString(const clang::CXXMethodDecl* passMethod, uint32_t index) {
         if (!passMethod) return {};
         std::string result = "";
@@ -214,7 +268,7 @@ namespace Ccino
                               "#extension GL_EXT_ray_query : require\n";
 
     // 外部主入口：运行一次 ClangTool 解析该文件，在 MatchCallback 回调里直接把匹配到的所有 Lambda 转成 ShaderIR 返回
-    std::vector<ShaderIR> CppParser::ParseFilePassShaders(const std::string& compileCommandJsonPath, std::string* globalFunctions) {
+    std::vector<ShaderIR> CppParser::ParseFilePassShaders(const std::string& compileCommandJsonPath, GlobalShaderTableManager* globalShaderTableManager) {
         using namespace clang::ast_matchers;
         std::string errorMsg;
 
@@ -225,7 +279,13 @@ namespace Ccino
             return {};
         }
 
-        auto shouldSkipFile = [](std::string filePath) {
+        std::unordered_set<std::string> skipSources{};
+        std::unordered_set<std::string> activeSkippedSources{};
+        if (globalShaderTableManager) {
+            skipSources = globalShaderTableManager->GetSkipCppSourceAbsolutePaths();
+        }
+
+        auto shouldSkipFile = [&](std::string filePath) {
             std::replace(filePath.begin(), filePath.end(), '\\', '/');
             constexpr std::string_view kIgnoredDirs[] = {
                 "/ThirdPart/",
@@ -241,6 +301,10 @@ namespace Ccino
                 if (filePath.find(dir) != std::string::npos) {
                     return true;
                 }
+            }
+            if (skipSources.contains(filePath)) {
+                activeSkippedSources.insert(filePath);
+                return true;
             }
             return false;
         };
@@ -268,14 +332,13 @@ namespace Ccino
             }
             sourceFiles.push_back(cmd.Filename);
         }
-        if (sourceFiles.empty()) {
-            return {};
-        }
-
-        //使用线程池加速
-        ThreadPool threadPool(8);
         std::mutex shaderIRMutex;
         std::vector<ShaderIR> shaderIRs;
+        std::unordered_map<std::string, uint64_t> parsedEmptySources;
+
+        if (!sourceFiles.empty()) {
+        //使用线程池加速（保证先于shaderIRs/shaderIRMutex析构）
+        ThreadPool threadPool(8);
 
         auto processSourceFile = [&](const std::string& sourceFile) {
             clang::tooling::ClangTool tool(*compilationDB, sourceFile);
@@ -351,12 +414,18 @@ namespace Ccino
                 return;
             }
 
-            if (globalFunctions) {
-                *globalFunctions = {}; //在生成代码的时候已经生成了依赖
-            }
-
             // 5. 返回收集好的所有 ShaderIR
             std::lock_guard lock(shaderIRMutex);
+            if (graphicsCollector.shaderIRs.empty() && collector.shaderIRs.empty()) {
+                if (globalShaderTableManager) {
+                    const auto absPath = std::filesystem::weakly_canonical(sourceFile);
+                    const auto relPath = std::filesystem::relative(absPath, CCINO_PROJECT_DIR).generic_string();
+                    if (!relPath.empty() && !relPath.starts_with("..")) {
+                        parsedEmptySources[relPath] = GlobalShaderTableManager::GetFileMtimeNs(absPath);
+                    }
+                }
+                return;
+            }
             for (auto& shaderIR : graphicsCollector.shaderIRs) {
                 shaderIRs.push_back(std::move(shaderIR));
             }
@@ -370,12 +439,40 @@ namespace Ccino
             auto future = threadPool.Enqueue(processSourceFile, sourceFile);
             futures.push_back(std::move(future));
         }
-        try {
-            for (auto& future : futures) {
+        for (auto& future : futures) {
+            try {
                 future.get();
+            } catch (const std::exception& e) {
+                std::cerr << "GLSL Generate Error :" << e.what() << std::endl;
             }
-        } catch (const std::exception& e) {
-            std::cerr << "GLSL Generate Error :" << e.what() << std::endl;
+        }
+        }
+
+        //更新表: 被跳过的翻译单元沿用旧记录, 重新解析的翻译单元使用新记录. 由调用者在SPV编译成功后SaveTable
+        if (globalShaderTableManager) {
+            const auto prevTable = globalShaderTableManager->GetTable();
+            globalShaderTableManager->UpdateGeneratorMtimes();
+            std::unordered_map<std::string, ShaderMeta> shaderMetas;
+            for (const auto& [passName, meta] : prevTable.shaderMetas) {
+                if (activeSkippedSources.contains((std::filesystem::path(CCINO_PROJECT_DIR) / meta.cppSourcePath).generic_string())) {
+                    shaderMetas[passName] = meta;
+                }
+            }
+            for (auto& shaderIR : shaderIRs) {
+                shaderMetas[shaderIR.passName] = shaderIR.meta;
+            }
+            globalShaderTableManager->UpdateShaderMetas(shaderMetas);
+
+            std::unordered_map<std::string, uint64_t> emptySourceMtimes;
+            for (const auto& [relPath, mtime] : prevTable.emptySourceMtimes) {
+                if (activeSkippedSources.contains((std::filesystem::path(CCINO_PROJECT_DIR) / relPath).generic_string())) {
+                    emptySourceMtimes[relPath] = mtime;
+                }
+            }
+            for (const auto& [relPath, mtime] : parsedEmptySources) {
+                emptySourceMtimes[relPath] = mtime;
+            }
+            globalShaderTableManager->UpdateEmptySourceMtimes(emptySourceMtimes);
         }
         return shaderIRs;
     }
@@ -387,6 +484,11 @@ namespace Ccino
         shaderIR.descriptorSlotLayout = astGenerator.GetDescriptorSlotLayout(lambda, context);
         shaderIR.passName = passName;
         shaderIR.csUniformDataBindings = astGenerator.GetUniformDataBindings(lambda, context);
+        try {
+            shaderIR.meta = CollectTUShaderMeta(context.getSourceManager(), CCINO_PROJECT_DIR);
+        } catch (const std::exception& e) {
+            shaderIR.meta = {}; //直接为空，因为可能是因为测试时没有使用文件输入代码，而是简单的字符串
+        }
 
         std::string localSizeArgs;
         auto appendLocalSize = [&](const char* name, uint32_t size) {
@@ -435,6 +537,11 @@ namespace Ccino
     ShaderIR CppParser::ProcessGraphicsShader(const clang::LambdaExpr* vsLambda, const clang::LambdaExpr* fsLambda, clang::ASTContext& context, const std::string& passName) {
         ASTGenerator astGenerator;
         ShaderIR shaderIR;
+        try {
+            shaderIR.meta = CollectTUShaderMeta(context.getSourceManager(), CCINO_PROJECT_DIR);
+        } catch (const std::exception& e) {
+            shaderIR.meta = {}; //直接为空，因为可能是因为测试时没有使用文件输入代码，而是简单的字符串
+        }
         auto vsDescriptorSlotLayout = astGenerator.GetDescriptorSlotLayout(vsLambda, context);
         auto fsDescriptorSlotLayout = astGenerator.GetDescriptorSlotLayout(fsLambda, context);
         std::string vsGLSL = kGLSLHeader.data();

@@ -156,9 +156,8 @@ TEST(GlobalFuncAndStructSpvTest, ParseFromProjectCompileCommandsAndCompileToSpv)
     const std::string filteredCompileCommandsPath = FilterAndWriteCompileCommands();
     ASSERT_FALSE(filteredCompileCommandsPath.empty());
 
-    std::string globalFunctions;
     std::vector<Ccino::ShaderIR> shaderIRs =
-        Ccino::CppParser::ParseFilePassShaders(filteredCompileCommandsPath, &globalFunctions);
+        Ccino::CppParser::ParseFilePassShaders(filteredCompileCommandsPath);
 
     ASSERT_EQ(shaderIRs.size(), 3u);
 

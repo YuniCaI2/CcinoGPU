@@ -1,4 +1,5 @@
 #include "CodeGenerator/CppParser.h"
+#include "CodeGenerator/GloabalShaderTable.h"
 #include "GLSLCompiler/GLSLCompiler.h"
 #include "ShaderStruct/ShaderCommon.h"
 #include "ShaderStruct/ShaderIR.h"
@@ -13,6 +14,10 @@
 #include <vector>
 
 int main() {
+
+    Ccino::GlobalShaderTableManager shaderTableManager(
+        (std::filesystem::path(CCINO_SHADER_DIR).parent_path() / Ccino::GlobalShaderTableManager::SHADER_TABLE_NAME).string());
+
     const std::filesystem::path compileCommands(CCINO_COMPILE_COMMAND_JSON_PATH);
     if (!std::filesystem::exists(compileCommands)) {
         std::cerr << "Compilation database not found: " << compileCommands << "\n";
@@ -27,17 +32,9 @@ int main() {
         return 1;
     }
 
-    std::string globalFunctions = {};
+    std::cout << "Generating GLSL Code..." << std::endl;
+    std::vector<Ccino::ShaderIR> shaderIRs = Ccino::CppParser::ParseFilePassShaders(compileCommands.string(), &shaderTableManager);
 
-    std:: cout << "Generating GLSL Code..." << std::endl;
-    std::vector<Ccino::ShaderIR> shaderIRs = Ccino::CppParser::ParseFilePassShaders(compileCommands.string(), &globalFunctions);
-    if (!globalFunctions.empty()) {
-        std::filesystem::path globalHeaderPath = CCINO_GLOBAL_HEADER_FILE;
-        std::ofstream outFile(globalHeaderPath, std::ios::binary | std::ios::trunc);
-        outFile << globalFunctions;
-    }
-
-    std::unordered_set<std::string> generatedFiles;
     auto compileStage = [&](const std::string& passName, const std::string& glsl, Ccino::ShaderType shaderType,
                             const std::filesystem::path& spvPath, std::string& spvPathOut, uint32_t& spvSizeOut) {
         try {
@@ -59,7 +56,6 @@ int main() {
             return false;
         }
         spvPathOut = spvPath.generic_string();
-        generatedFiles.insert(spvPath.filename().string());
         return true;
     };
 
@@ -105,39 +101,10 @@ int main() {
             std::cerr << "Failed to write " << outputPath << "\n";
             return 1;
         }
-
-        generatedFiles.insert(outputPath.filename().string());
     }
 
-    //删除未知的Shader
-    for (const auto& entry : std::filesystem::directory_iterator(shaderDir)) {
-        const std::filesystem::path& path = entry.path();
-        if (!entry.is_regular_file()) {
-            continue;
-        }
-        if (generatedFiles.contains(path.filename().string())) {
-            continue;
-        }
-        if (path.extension() == ".spv") {
-            std::filesystem::remove(path, ec);
-            continue;
-        }
-        if (path.extension() != ".json") {
-            continue;
-        }
-
-        std::ifstream input(path, std::ios::binary);
-        nlohmann::json existing;
-        try {
-            existing = nlohmann::json::parse(input);
-        } catch (const nlohmann::json::exception&) {
-            continue;
-        }
-        if (existing.is_object() && existing.contains("passName") &&
-            (existing.contains("cs") || existing.contains("glsl"))) {
-            std::filesystem::remove(path, ec);
-        }
-    }
+    shaderTableManager.SaveTable();
+    shaderTableManager.RemoveExtraFiles();
 
     return 0;
 }
