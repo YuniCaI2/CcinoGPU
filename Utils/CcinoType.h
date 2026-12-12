@@ -84,6 +84,11 @@ namespace Ccino {
     inline constexpr uint32_t SubgroupID{};                  // gl_SubgroupID
     inline constexpr uint32_t SubgroupSize{};                // gl_SubgroupSize
     inline constexpr uint32_t SubgroupInvocationID{};        // gl_SubgroupInvocationID
+    inline constexpr UVec4    SubgroupEqMask{};              // gl_SubgroupEqMask
+    inline constexpr UVec4    SubgroupGeMask{};              // gl_SubgroupGeMask
+    inline constexpr UVec4    SubgroupGtMask{};              // gl_SubgroupGtMask
+    inline constexpr UVec4    SubgroupLeMask{};              // gl_SubgroupLeMask
+    inline constexpr UVec4    SubgroupLtMask{};              // gl_SubgroupLtMask
 
     // 3. Vertex Shader 内建变量 (in / out)
     inline constexpr int32_t  VertexIndex{};                 // in  gl_VertexIndex
@@ -621,6 +626,144 @@ namespace Ccino {
     void RayQueryGetIntersectionTriangleVertexPositionsEXT(const RayQueryEXT& rayQuery, bool committed, Array<Vec3, 3>& positions);
     void RayQueryGetIntersectionTriangleVertexPositionsEXT(const RayQueryEXT& rayQuery, bool committed, Vec3 (&positions)[3]);
 
+    // 11. Subgroup (Warp / Wave) 原语函数 (GL_KHR_shader_subgroup_*)
+    // 宿主侧仅作单线程/占位语义以通过 C++ 编译与 Clang AST 解析; 生成时由 GLSLBuiltinFuncSet 映射为 GLSL 内建调用
+
+    // 11.1 Basic (GL_KHR_shader_subgroup_basic)
+    inline void SubgroupBarrier() {}
+    inline void SubgroupMemoryBarrier() {}
+    inline void SubgroupMemoryBarrierBuffer() {}
+    inline void SubgroupMemoryBarrierShared() {}
+    inline void SubgroupMemoryBarrierImage() {}
+    inline bool SubgroupElect() { return true; }
+
+    // 11.2 Vote (GL_KHR_shader_subgroup_vote)
+    inline bool SubgroupAll(bool value) { return value; }
+    inline bool SubgroupAny(bool value) { return value; }
+    template <typename T>
+    constexpr bool SubgroupAllEqual(const T& value) {
+        (void)value;
+        return true;
+    }
+
+    // 11.3 Ballot (GL_KHR_shader_subgroup_ballot)
+    template <typename T>
+    constexpr T SubgroupBroadcast(T value, uint32_t id) {
+        (void)id;
+        return value;
+    }
+    template <typename T>
+    constexpr T SubgroupBroadcastFirst(T value) {
+        return value;
+    }
+    inline UVec4 SubgroupBallot(bool value) {
+        return UVec4(value ? 1u : 0u, 0u, 0u, 0u);
+    }
+    inline bool SubgroupInverseBallot(const UVec4& value) {
+        return (value.x & 1u) != 0u;
+    }
+    inline bool SubgroupBallotBitExtract(const UVec4& value, uint32_t index) {
+        return index < 128u ? ((value[static_cast<glm::length_t>(index >> 5)] >> (index & 31u)) & 1u) != 0u : false;
+    }
+    inline uint32_t SubgroupBallotBitCount(const UVec4& value) {
+        const UVec4 counts = glm::bitCount(value);
+        return counts.x + counts.y + counts.z + counts.w;
+    }
+    inline uint32_t SubgroupBallotInclusiveBitCount(const UVec4& value) {
+        return value.x & 1u;
+    }
+    inline uint32_t SubgroupBallotExclusiveBitCount(const UVec4& value) {
+        (void)value;
+        return 0u;
+    }
+    inline uint32_t SubgroupBallotFindLSB(const UVec4& value) {
+        for (glm::length_t i = 0; i < 4; ++i) {
+            if (value[i] != 0u) {
+                return static_cast<uint32_t>(i) * 32u + static_cast<uint32_t>(glm::findLSB(value[i]));
+            }
+        }
+        return 0xffffffffu;
+    }
+    inline uint32_t SubgroupBallotFindMSB(const UVec4& value) {
+        for (int i = 3; i >= 0; --i) {
+            const uint32_t word = value[static_cast<glm::length_t>(i)];
+            if (word != 0u) {
+                return static_cast<uint32_t>(i) * 32u + static_cast<uint32_t>(glm::findMSB(word));
+            }
+        }
+        return 0xffffffffu;
+    }
+
+    // 11.4 Shuffle (GL_KHR_shader_subgroup_shuffle & GL_KHR_shader_subgroup_shuffle_relative)
+    template <typename T>
+    constexpr T SubgroupShuffle(T value, uint32_t index) {
+        (void)index;
+        return value;
+    }
+    template <typename T>
+    constexpr T SubgroupShuffleXor(T value, uint32_t mask) {
+        (void)mask;
+        return value;
+    }
+    template <typename T>
+    constexpr T SubgroupShuffleUp(T value, uint32_t delta) {
+        (void)delta;
+        return value;
+    }
+    template <typename T>
+    constexpr T SubgroupShuffleDown(T value, uint32_t delta) {
+        (void)delta;
+        return value;
+    }
+
+    // 11.5 Arithmetic (GL_KHR_shader_subgroup_arithmetic)
+    template <typename T> constexpr T SubgroupAdd(T value) { return value; }
+    template <typename T> constexpr T SubgroupMul(T value) { return value; }
+    template <typename T> constexpr T SubgroupMin(T value) { return value; }
+    template <typename T> constexpr T SubgroupMax(T value) { return value; }
+    template <typename T> constexpr T SubgroupAnd(T value) { return value; }
+    template <typename T> constexpr T SubgroupOr(T value)  { return value; }
+    template <typename T> constexpr T SubgroupXor(T value) { return value; }
+
+    template <typename T> constexpr T SubgroupInclusiveAdd(T value) { return value; }
+    template <typename T> constexpr T SubgroupInclusiveMul(T value) { return value; }
+    template <typename T> constexpr T SubgroupInclusiveMin(T value) { return value; }
+    template <typename T> constexpr T SubgroupInclusiveMax(T value) { return value; }
+    template <typename T> constexpr T SubgroupInclusiveAnd(T value) { return value; }
+    template <typename T> constexpr T SubgroupInclusiveOr(T value)  { return value; }
+    template <typename T> constexpr T SubgroupInclusiveXor(T value) { return value; }
+
+    template <typename T> constexpr T SubgroupExclusiveAdd(T value) { (void)value; return T{}; }
+    template <typename T> constexpr T SubgroupExclusiveMul(T value) { (void)value; return T(1); }
+    template <typename T> constexpr T SubgroupExclusiveMin(T value) { return value; }
+    template <typename T> constexpr T SubgroupExclusiveMax(T value) { return value; }
+    template <typename T> constexpr T SubgroupExclusiveAnd(T value) { return value; }
+    template <typename T> constexpr T SubgroupExclusiveOr(T value)  { (void)value; return T{}; }
+    template <typename T> constexpr T SubgroupExclusiveXor(T value) { (void)value; return T{}; }
+
+    // 11.6 Clustered (GL_KHR_shader_subgroup_clustered)
+    template <typename T> constexpr T SubgroupClusteredAdd(T value, uint32_t clusterSize) { (void)clusterSize; return value; }
+    template <typename T> constexpr T SubgroupClusteredMul(T value, uint32_t clusterSize) { (void)clusterSize; return value; }
+    template <typename T> constexpr T SubgroupClusteredMin(T value, uint32_t clusterSize) { (void)clusterSize; return value; }
+    template <typename T> constexpr T SubgroupClusteredMax(T value, uint32_t clusterSize) { (void)clusterSize; return value; }
+    template <typename T> constexpr T SubgroupClusteredAnd(T value, uint32_t clusterSize) { (void)clusterSize; return value; }
+    template <typename T> constexpr T SubgroupClusteredOr(T value, uint32_t clusterSize)  { (void)clusterSize; return value; }
+    template <typename T> constexpr T SubgroupClusteredXor(T value, uint32_t clusterSize) { (void)clusterSize; return value; }
+
+    // 11.7 Quad (GL_KHR_shader_subgroup_quad)
+    template <typename T> constexpr T SubgroupQuadBroadcast(T value, uint32_t id) { (void)id; return value; }
+    template <typename T> constexpr T SubgroupQuadSwapHorizontal(T value) { return value; }
+    template <typename T> constexpr T SubgroupQuadSwapVertical(T value)   { return value; }
+    template <typename T> constexpr T SubgroupQuadSwapDiagonal(T value)   { return value; }
+
+    // 11.8 Rotate (GL_KHR_shader_subgroup_rotate)
+    template <typename T> constexpr T SubgroupRotate(T value, uint32_t delta) { (void)delta; return value; }
+    template <typename T> constexpr T SubgroupClusteredRotate(T value, uint32_t delta, uint32_t clusterSize) {
+        (void)delta;
+        (void)clusterSize;
+        return value;
+    }
+
     // glm 内部函数名 / GLSL 标准内置函数白名单
     inline const std::unordered_set<std::string> GLSLBuiltinFuncSet = {
         // 1. 角度与三角函数 (Angle and Trigonometry Functions)
@@ -762,6 +905,73 @@ namespace Ccino {
         "rayQueryGetIntersectionObjectToWorldEXT",
         "rayQueryGetIntersectionWorldToObjectEXT",
         "rayQueryGetIntersectionTriangleVertexPositionsEXT",
+
+        // 12. Subgroup (Warp / Wave) 原语函数 (GL_KHR_shader_subgroup_*)
+        // Basic
+        "subgroupBarrier",
+        "subgroupMemoryBarrier",
+        "subgroupMemoryBarrierBuffer",
+        "subgroupMemoryBarrierShared",
+        "subgroupMemoryBarrierImage",
+        "subgroupElect",
+        // Vote
+        "subgroupAll",
+        "subgroupAny",
+        "subgroupAllEqual",
+        // Ballot
+        "subgroupBroadcast",
+        "subgroupBroadcastFirst",
+        "subgroupBallot",
+        "subgroupInverseBallot",
+        "subgroupBallotBitExtract",
+        "subgroupBallotBitCount",
+        "subgroupBallotInclusiveBitCount",
+        "subgroupBallotExclusiveBitCount",
+        "subgroupBallotFindLSB",
+        "subgroupBallotFindMSB",
+        // Shuffle & Shuffle Relative
+        "subgroupShuffle",
+        "subgroupShuffleXor",
+        "subgroupShuffleUp",
+        "subgroupShuffleDown",
+        // Arithmetic (Reduce / Inclusive / Exclusive)
+        "subgroupAdd",
+        "subgroupMul",
+        "subgroupMin",
+        "subgroupMax",
+        "subgroupAnd",
+        "subgroupOr",
+        "subgroupXor",
+        "subgroupInclusiveAdd",
+        "subgroupInclusiveMul",
+        "subgroupInclusiveMin",
+        "subgroupInclusiveMax",
+        "subgroupInclusiveAnd",
+        "subgroupInclusiveOr",
+        "subgroupInclusiveXor",
+        "subgroupExclusiveAdd",
+        "subgroupExclusiveMul",
+        "subgroupExclusiveMin",
+        "subgroupExclusiveMax",
+        "subgroupExclusiveAnd",
+        "subgroupExclusiveOr",
+        "subgroupExclusiveXor",
+        // Clustered
+        "subgroupClusteredAdd",
+        "subgroupClusteredMul",
+        "subgroupClusteredMin",
+        "subgroupClusteredMax",
+        "subgroupClusteredAnd",
+        "subgroupClusteredOr",
+        "subgroupClusteredXor",
+        // Quad
+        "subgroupQuadBroadcast",
+        "subgroupQuadSwapHorizontal",
+        "subgroupQuadSwapVertical",
+        "subgroupQuadSwapDiagonal",
+        // Rotate
+        "subgroupRotate",
+        "subgroupClusteredRotate",
     };
 
     // Cpp -> GLSL 内建变量映射表
@@ -782,6 +992,11 @@ namespace Ccino {
         {"SubgroupID",                  "gl_SubgroupID"},
         {"SubgroupSize",                "gl_SubgroupSize"},
         {"SubgroupInvocationID",        "gl_SubgroupInvocationID"},
+        {"SubgroupEqMask",              "gl_SubgroupEqMask"},
+        {"SubgroupGeMask",              "gl_SubgroupGeMask"},
+        {"SubgroupGtMask",              "gl_SubgroupGtMask"},
+        {"SubgroupLeMask",              "gl_SubgroupLeMask"},
+        {"SubgroupLtMask",              "gl_SubgroupLtMask"},
 
         // 3. Vertex Shader 内建变量 (Vulkan GLSL)
         {"VertexIndex",                 "gl_VertexIndex"},
