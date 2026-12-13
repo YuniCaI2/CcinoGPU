@@ -7,6 +7,7 @@
 #include <clang/AST/DeclTemplate.h>
 #include <clang/AST/TypeBase.h>
 #include <memory>
+#include <stdexcept>
 #include <utility>
 
 namespace Ccino {
@@ -45,7 +46,12 @@ namespace Ccino {
                     auto& args = tmp->getTemplateArgs();
                     if (args[1].getKind() == clang::TemplateArgument::Declaration) {
                         if (llvm::isa<clang::TemplateParamObjectDecl>(args[1].getAsDecl())) {
-                            InsertCXXRecordDeclToGraph(args[0].getAsType().getNonReferenceType().getCanonicalType().getUnqualifiedType()->getAsCXXRecordDecl(), true);
+                            auto tmpType = args[0].getAsType().getNonReferenceType().getCanonicalType().getUnqualifiedType();
+                            if (!SignatureFlattener::IsBuiltinType(tmpType)) {
+                                InsertCXXRecordDeclToGraph(tmpType->getAsCXXRecordDecl(), true);
+                            } else {
+                                InsertBuiltinDeclToGraph(tmpType, context);
+                            }
                         }
                     } else {
                         llvm::errs() << "Error: Accessor template need BufferAccessFlags as second argument: "

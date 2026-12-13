@@ -293,11 +293,13 @@ namespace Ccino::GLSL {
     std::string StructDecl::EmitGLSL() {
         std::string out = {};
         //生成结构体
-        out += "struct " + name + "{\n";
-        for (int i = 0; i < fields.size(); i++) {
-            out += fields[i]->EmitGLSL() + ";\n";
+        if(!isBuiltin) {
+            out += "struct " + name + "{\n";
+            for (int i = 0; i < fields.size(); i++) {
+                out += fields[i]->EmitGLSL() + ";\n";
+            }
+            out += "};\n";
         }
-        out += "};\n";
 
         //生成绑定
         if (isBufferReference) {

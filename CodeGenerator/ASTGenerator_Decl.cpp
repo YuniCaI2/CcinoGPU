@@ -28,6 +28,7 @@ namespace {
     //ref[i] 的步长是 scalar 块大小向上取整到 buffer_reference_align, 要让它等于 CPU 端 sizeof(T):
     //alignof(T) 保证尾部填充被取整覆盖, sizeof 的最低位 1 (上限 16) 让纯 vec4 结构体也能用 16 字节宽访存.
     //两者都整除 sizeof(T), 每个元素地址 base + i * sizeof(T) 都满足对齐承诺. 前提是 GPU scalar 大小等于 C++ 数据大小
+    //Cpp的对齐要求是： Struct中最大的对象
     uint32_t GetBufferReferenceAlign(const clang::CXXRecordDecl* def, const std::string& name) {
         if (def->isDependentType() || def->isInvalidDecl()) {
             throw std::invalid_argument("Buffer element type must be a complete, non-dependent type: " + name);
@@ -50,9 +51,29 @@ namespace {
             throw std::invalid_argument("Buffer element size must be a multiple of 4 bytes: " + name +
                                         " (sizeof = " + std::to_string(size) + ")");
         }
+        //（即 size & -size，经典 LowBit）： 算出 size 能被整除的最大 2 的幂。
         const uint64_t sizeLowBit = size & (~size + 1);
         return static_cast<uint32_t>(std::max<uint64_t>(align, std::min<uint64_t>(16, sizeLowBit)));
     }
+    //这是因为如果def无效的话这里的context 就无法用的
+    uint32_t GetBufferReferenceAlign(const clang::QualType type, const std::string& name, clang::ASTContext& context) {
+        auto def = type.getNonReferenceType().getUnqualifiedType().getCanonicalType()->getAsCXXRecordDecl();
+        if (def) {
+            return GetBufferReferenceAlign(def, name);
+        }
+
+        uint64_t align = static_cast<uint64_t>(context.getTypeAlignInChars(type).getQuantity());
+        uint64_t size  = static_cast<uint64_t>(context.getTypeSizeInChars(type).getQuantity());
+
+        if (size % 4 != 0) {
+            throw std::invalid_argument("Buffer element size must be a multiple of 4 bytes: " + name +
+                                        " (sizeof = " + std::to_string(size) + ")");
+        }
+        //（即 size & -size，经典 LowBit）： 算出 size 能被整除的最大 2 的幂。
+        const uint64_t sizeLowBit = size & (~size + 1);
+        return static_cast<uint32_t>(std::max<uint64_t>(align, std::min<uint64_t>(16, sizeLowBit)));
+    }
+
     std::string GetInout(clang::QualType type) {
         if (type->isLValueReferenceType() || type->isPointerType()) {
             return "inout ";
@@ -286,6 +307,21 @@ namespace Ccino {
                 InsertCXXRecordDeclToGraph(record);
             }
         }
+        InsertGLSLStruct(std::move(glslStruct));
+    }
+
+    void ASTGenerator::InsertBuiltinDeclToGraph(clang::QualType type, clang::ASTContext& context) {
+        if (!IsBuiltinType(type)) return;
+        if (SignatureFlattener::IsArray(type)) {
+            throw std::invalid_argument("Accessor element type cannot be an array; wrap it in a struct instead");
+        }
+        auto glslStruct = std::make_unique<GLSL::StructDecl>();
+        auto flattened = SignatureFlattener::FlattenType(type);
+        glslStruct->name = std::move(flattened.name);
+        glslStruct->isBufferReference = true; //这里都是True
+        glslStruct->isBuiltin = true;
+        glslStruct->bufferReferenceAlign = GetBufferReferenceAlign(type, glslStruct->name, context);
+        auto def = type.getNonReferenceType().getUnqualifiedType().getCanonicalType()->getAsCXXRecordDecl();
         InsertGLSLStruct(std::move(glslStruct));
     }
 
