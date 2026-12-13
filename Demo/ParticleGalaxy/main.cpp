@@ -314,6 +314,7 @@ namespace {
 
             rg.AddCS<Ccino::ThreadGroupSize{kThreadGroupSize, 1, 1}, "Simulate">(
                 [particles, params]() {
+                    CCINO_SHARED std::array<float, 4> sharedTest;
                     uint32_t id = Ccino::ComputeGlobalID.x;
                     float fid = float(id);
                     Ccino::Vec4 posAge = particles[id].posAge;

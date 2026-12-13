@@ -64,6 +64,8 @@ namespace Ccino {
         static const clang::APValue* ExtractStructuralAPValue(const clang::TemplateArgument& arg);
         void SetInGlobalFunction(bool flag) {isInGlobalFunctionBody = flag;}
 
+        std::vector<std::unique_ptr<GLSL::Stmt>>& GetSharedStmts() { return m_sharedStmts; }
+
     private:
         //Stmt
         std::unique_ptr<GLSL::DeclStmt> ProcessDeclStmt(clang::DeclStmt* stmt);
@@ -110,5 +112,8 @@ namespace Ccino {
         bool isInGlobalFunctionBody = false; //用来递归InsertFunction的定义
         std::unordered_set<const clang::FunctionDecl*> m_functionsInProgress; //正在翻译函数体的函数, 再次遇到说明是递归
         std::unordered_set<const clang::FunctionDecl*> m_functionsEmitted;    //已经入图的函数, 菱形调用时不重复翻译
+
+        //特殊处理shared
+        std::vector<std::unique_ptr<GLSL::Stmt>> m_sharedStmts;
     };
 }

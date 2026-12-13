@@ -39,6 +39,8 @@ namespace Ccino {
         static bool IsBuiltinType(clang::QualType type);
 
         static bool IsAccessor(clang::QualType type);
+
+        static std::vector<std::string> GetAnnotateAttr(clang::Decl* var);
     private:
         static std::string FlattenTypeAsIdentifier(clang::QualType type);
         static std::string FormatDeclOwnName(const clang::NamedDecl* decl);

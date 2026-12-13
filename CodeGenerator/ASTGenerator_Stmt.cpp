@@ -1,6 +1,7 @@
 #include "CodeGenerator/ASTGenerator.h"
 #include "CodeGenerator/GLSLAST.h"
 #include "CodeGenerator/SignatureFlattener.h"
+#include <clang/AST/Attr.h>
 #include <clang/AST/Decl.h>
 #include <clang/AST/DeclCXX.h>
 #include <clang/AST/DeclTemplate.h>
@@ -128,13 +129,22 @@ namespace Ccino {
 
         auto result = std::make_unique<GLSL::DeclStmt>();
 
+        bool isShared = false;
         for (clang::Decl* decl : stmt->decls()) {
             auto* var = llvm::dyn_cast<clang::VarDecl>(decl);
             if (!var) {
                 llvm::errs() << "Error: unsupported declaration in DeclStmt: " << decl->getDeclKindName() << "\n";
                 return {};
             }
-
+            {
+               auto strs = SignatureFlattener::GetAnnotateAttr(decl);
+               for (auto str : strs) {
+                   if (str == "ccino_shared") {
+                       isShared = true;
+                       break;
+                   }
+               }
+            }
             const std::string name = var->getNameAsString();
             if (name.empty()) return {};
 
@@ -151,6 +161,7 @@ namespace Ccino {
 
             //lambda 体里的局部结构体由 CppParser 的 LambdaInnerCollector 收集, 被递归翻译的函数体只能在这里收集
             if (isInGlobalFunctionBody) {
+                if (isShared) throw std::runtime_error("shared is not allowed in global function body");
                 InsertRecordTypeToGraph(canonical);
             }
 
@@ -161,6 +172,7 @@ namespace Ccino {
             glslVar.type = std::move(typeName);
             glslVar.name = name;
             glslVar.dimensions = std::move(dimensions);
+            if (isShared) glslVar.type = "shared " + glslVar.type;
 
             if (clang::Expr* init = var->getInit()) {
                 if (!IsTrivialEmptyInit(init)) {
@@ -175,6 +187,10 @@ namespace Ccino {
             result->decls.push_back(std::move(glslVar));
         }
 
+        if (isShared) {
+            m_sharedStmts.push_back(std::move(result));
+            return nullptr;
+        }
         return result;
     }
 

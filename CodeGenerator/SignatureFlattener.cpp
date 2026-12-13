@@ -1,14 +1,15 @@
 #include "CodeGenerator/SignatureFlattener.h"
 #include "Utils/CcinoType.h"
 #include <clang/AST/Decl.h>
-#include <clang/AST/DeclCXX.h>
 #include <clang/AST/DeclTemplate.h>
+#include <clang/AST/Attr.h>
 #include <clang/AST/TemplateBase.h>
 #include <clang/Basic/OperatorKinds.h>
 #include <llvm/ADT/SmallString.h>
 #include <llvm/Support/Casting.h>
 #include <cctype>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -443,5 +444,16 @@ namespace Ccino {
             }
         }
         return false;
+    }
+
+    std::vector<std::string> SignatureFlattener::GetAnnotateAttr(clang::Decl* decl) {
+        //这里一般支持一个或者多个
+        if (decl == nullptr) return {};
+
+        std::vector<std::string> rt;
+        for (const auto* attr : decl->specific_attrs<clang::AnnotateAttr>()) {
+            rt.push_back(attr->getAnnotation().str());
+        }
+        return rt;
     }
 }

@@ -626,6 +626,9 @@ namespace Ccino {
     void RayQueryGetIntersectionTriangleVertexPositionsEXT(const RayQueryEXT& rayQuery, bool committed, Array<Vec3, 3>& positions);
     void RayQueryGetIntersectionTriangleVertexPositionsEXT(const RayQueryEXT& rayQuery, bool committed, Vec3 (&positions)[3]);
 
+    //Barrier
+    inline void Barrier() {}
+
     // 11. Subgroup (Warp / Wave) 原语函数 (GL_KHR_shader_subgroup_*)
     // 宿主侧仅作单线程/占位语义以通过 C++ 编译与 Clang AST 解析; 生成时由 GLSLBuiltinFuncSet 映射为 GLSL 内建调用
 
@@ -1037,3 +1040,10 @@ namespace Ccino {
         { "RayQueryEXT", "rayQueryEXT"},
     };
 }
+
+//这里直接使用标签标注
+#if defined(__clang__)
+    #define CCINO_SHARED [[clang::annotate("ccino_shared")]]
+#else
+    #define CCINO_SHARED
+#endif

@@ -243,6 +243,7 @@ namespace {
             for (auto* decl : stmt->decls()) {
                 if (auto* var = llvm::dyn_cast<clang::VarDecl>(decl)) {
                     auto canonical = var->getType().getNonReferenceType().getCanonicalType().getUnqualifiedType();
+                    canonical = Ccino::SignatureFlattener::UnWrapperFixArray(canonical); //剥离数组
                     if (auto* recordDecl = canonical->getAsCXXRecordDecl()) {
                         m_astGenerator->InsertCXXRecordDeclToGraph(recordDecl);
                     }
@@ -406,6 +407,10 @@ namespace Ccino
                 hasArgument(0, anyOf( //检查AddCS的第一个参数
                     ignoringImplicit(lambdaExpr().bind("vsLambda")), //直接塞进来一个Lambda
                     ignoringImplicit(declRefExpr(to(varDecl(hasInitializer(ignoringImplicit(lambdaExpr().bind("vsLambda"))))))) //赋值变量表达式 ，从变量引用表达式到变量声明的位置然后得到它的初始化逻辑然后蜕壳得到Lambda
+                    //to: 跨节点跳转——从“引用表达式 DeclRefExpr”顺着 Clang 语义分析建立的指针，跳到它所指向的声明节点（Decl）
+                    //varDecl: 限定当前的声明必须是变量声明b
+                    //hasInitializer: 取出这个初始化表达式 = 其实就是一个copy赋值啦
+                    //这个copy赋值其实就是一个lambda表达式了
                 )),
                 hasArgument(1, anyOf( //检查AddCS的第一个参数
                     ignoringImplicit(lambdaExpr().bind("fsLambda")), //直接塞进来一个Lambda
@@ -532,6 +537,11 @@ namespace Ccino
 
         // 5. 生成 void main 主体
         if (auto mainBody = astGenerator.ProcessClangStmt(lambda->getBody())) {
+            //shared
+            for (const auto& stmt : astGenerator.GetSharedStmts()) {
+                astGlsl += stmt->EmitGLSL();
+            }
+
             astGlsl += "void main() { \n";
             astGlsl += mainBody->EmitGLSL();
             astGlsl += "}\n";
