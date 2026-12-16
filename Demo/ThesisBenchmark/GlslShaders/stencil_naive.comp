@@ -1,0 +1,34 @@
+#version 460
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) readonly buffer GridIn { float src[]; };
+layout(set = 0, binding = 1) writeonly buffer GridOut { float dst[]; };
+
+layout(push_constant) uniform Push {
+    uint width;
+    uint height;
+} pc;
+
+void main() {
+    uint x = gl_GlobalInvocationID.x;
+    uint y = gl_GlobalInvocationID.y;
+    uint W = pc.width;
+    uint H = pc.height;
+    if (x >= W || y >= H) {
+        return;
+    }
+
+    // 9x9 (81-point) 2D Gaussian stencil via direct global memory reads (baseline)
+    float w[9] = float[9](0.02, 0.06, 0.12, 0.19, 0.22, 0.19, 0.12, 0.06, 0.02);
+    float acc = 0.0;
+    for (int dy = -4; dy <= 4; ++dy) {
+        int sy = clamp(int(y) + dy, 0, int(H) - 1);
+        float wy = w[dy + 4];
+        uint rowBase = uint(sy) * W;
+        for (int dx = -4; dx <= 4; ++dx) {
+            int sx = clamp(int(x) + dx, 0, int(W) - 1);
+            acc += src[rowBase + uint(sx)] * (wy * w[dx + 4]);
+        }
+    }
+    dst[y * W + x] = acc;
+}

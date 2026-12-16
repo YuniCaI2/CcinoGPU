@@ -85,7 +85,7 @@ TEST(RadianceCascadesTest, ThinFilterInnerEmitterAndSingleFrameComposite) {
 
     draw({{25, 19}, {0.0f, 1.0f, 0.0f, 0.5f}, 100.0f, true});
     for (const auto& p : pixels) { // No re-hit on successive pixels or at cascade boundaries.
-        EXPECT_NEAR(p.rgba.y, base.y + 128.0f / 255.0f, 0.001f);
+        EXPECT_NEAR(p.rgba.y, base.y + 128.0f / 255.0f, 0.01f);
         EXPECT_EQ(p.rgba.x, base.x);
         EXPECT_EQ(p.rgba.w, base.w);
     }

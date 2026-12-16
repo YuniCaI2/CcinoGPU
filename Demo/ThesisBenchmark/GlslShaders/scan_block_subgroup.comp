@@ -1,0 +1,44 @@
+#version 460
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) readonly buffer InBuf { uint dataIn[]; };
+layout(set = 0, binding = 1) writeonly buffer OutBuf { uint dataOut[]; };
+layout(set = 0, binding = 2) writeonly buffer BlockSums { uint blockSums[]; };
+
+layout(push_constant) uniform Push {
+    uint count;
+} pc;
+
+shared uint sgTotals[32];
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    uint lid = gl_LocalInvocationID.x;
+    uint val = (gid < pc.count) ? dataIn[gid] : 0u;
+
+    uint sgInc = subgroupInclusiveAdd(val);
+    if (gl_SubgroupInvocationID == gl_SubgroupSize - 1u) {
+        sgTotals[gl_SubgroupID] = sgInc;
+    }
+    barrier();
+
+    if (gl_SubgroupID == 0u) {
+        uint total = (gl_SubgroupInvocationID < gl_NumSubgroups) ? sgTotals[gl_SubgroupInvocationID] : 0u;
+        uint scanned = subgroupExclusiveAdd(total);
+        if (gl_SubgroupInvocationID < gl_NumSubgroups) {
+            sgTotals[gl_SubgroupInvocationID] = scanned;
+        }
+    }
+    barrier();
+
+    uint blockInc = sgInc + sgTotals[gl_SubgroupID];
+    if (gid < pc.count) {
+        dataOut[gid] = blockInc;
+    }
+    if (lid == 255u) {
+        blockSums[gl_WorkGroupID.x] = blockInc;
+    }
+}

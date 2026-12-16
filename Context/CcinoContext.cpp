@@ -18,13 +18,19 @@ namespace Ccino {
             std::cerr << "Only Support One RG Running !" << std::endl;
             return false;
         }
-        m_isRunning = true;
-        if (m_rgBuilders.contains(rgBuilderName) && m_rgBuilders[rgBuilderName] != nullptr) {
-            m_rgBuilders[rgBuilderName]->Run();
-            return true;
+        auto it = m_rgBuilders.find(rgBuilderName);
+        if (it == m_rgBuilders.end() || it->second == nullptr) {
+            return false;
         }
-        m_isRunning = false;
-        return false;
+
+        struct RunningGuard {
+            std::atomic<bool>& flag;
+            ~RunningGuard() { flag = false; }
+        } guard{m_isRunning};
+
+        m_isRunning = true;
+        it->second->Run();
+        return true;
     }
 
     bool Context::LoopRun(const std::string& rgBuilderName, RID presentTexture, const LoopHooks& hooks) {
@@ -108,27 +114,28 @@ namespace Ccino {
     }
 
     RGBuilder* Context::CreateRGBuilder(const std::string& name) {
-        //创建RGBuilder
-        if (m_rgBuilders.contains(name)) {
-            //覆盖资源
-            m_rgBuilders[name]->Destroy();
+        //创建RGBuilder，若同名已存在则先销毁旧实例
+        if (auto it = m_rgBuilders.find(name); it != m_rgBuilders.end() && it->second != nullptr) {
+            it->second->Destroy();
         }
 
         auto builder = std::make_unique<RGBuilder>();
         builder->Init(&m_rhiContext);
+        RGBuilder* rawPtr = builder.get();
         m_rgBuilders[name] = std::move(builder);
-
-        return m_rgBuilders[name].get();
+        return rawPtr;
     }
 
     bool Context::DestroyRGBuilder(const std::string& name) {
-        if (m_rgBuilders.contains(name)) {
-            if (m_rgBuilders[name] == nullptr) return true;
-            m_rgBuilders[name]->Destroy();
-            m_rgBuilders[name] = nullptr;
-            return true;
+        auto it = m_rgBuilders.find(name);
+        if (it == m_rgBuilders.end()) {
+            return false;
         }
-        return false;
+        if (it->second != nullptr) {
+            it->second->Destroy();
+        }
+        m_rgBuilders.erase(it);
+        return true;
     }
 
     RGBuilder* Context::GetRGBuilder(const std::string& name) {

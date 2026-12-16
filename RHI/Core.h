@@ -10,7 +10,7 @@
 
 #ifndef USE_VALIDATION_LAYERS
     #ifdef NDEBUG
-        #define USE_VALIDATION_LAYERS 1
+        #define USE_VALIDATION_LAYERS 0
     #else
         #define USE_VALIDATION_LAYERS 1
     #endif

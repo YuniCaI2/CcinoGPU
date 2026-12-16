@@ -1,0 +1,57 @@
+#version 460
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) readonly buffer GridIn { float src[]; };
+layout(set = 0, binding = 1) writeonly buffer GridOut { float dst[]; };
+
+layout(push_constant) uniform Push {
+    uint width;
+    uint height;
+} pc;
+
+// 24x25 padded halo tile (radius 4 around 16x16 WG; stride 25 avoids shared-memory bank conflicts)
+shared float tile[600];
+
+void main() {
+    int W = int(pc.width);
+    int H = int(pc.height);
+    int baseX = int(gl_WorkGroupID.x * 16u) - 4;
+    int baseY = int(gl_WorkGroupID.y * 16u) - 4;
+    uint lx = gl_LocalInvocationID.x;
+    uint ly = gl_LocalInvocationID.y;
+    uint lid = ly * 16u + lx;
+
+    for (uint idx = lid; idx < 576u; idx += 256u) {
+        uint ty = idx / 24u;
+        uint tx = idx - ty * 24u;
+        int sx = clamp(baseX + int(tx), 0, W - 1);
+        int sy = clamp(baseY + int(ty), 0, H - 1);
+        tile[ty * 25u + tx] = src[uint(sy) * pc.width + uint(sx)];
+    }
+    barrier();
+
+    uint x = gl_GlobalInvocationID.x;
+    uint y = gl_GlobalInvocationID.y;
+    if (x >= pc.width || y >= pc.height) {
+        return;
+    }
+
+    float w[9] = float[9](0.02, 0.06, 0.12, 0.19, 0.22, 0.19, 0.12, 0.06, 0.02);
+    uint cx = lx + 4u;
+    uint cy = ly + 4u;
+    float acc = 0.0;
+    for (int dy = -4; dy <= 4; ++dy) {
+        uint rowOff = uint(int(cy) + dy) * 25u + (cx - 4u);
+        float rowSum = tile[rowOff + 0u] * w[0]
+                     + tile[rowOff + 1u] * w[1]
+                     + tile[rowOff + 2u] * w[2]
+                     + tile[rowOff + 3u] * w[3]
+                     + tile[rowOff + 4u] * w[4]
+                     + tile[rowOff + 5u] * w[5]
+                     + tile[rowOff + 6u] * w[6]
+                     + tile[rowOff + 7u] * w[7]
+                     + tile[rowOff + 8u] * w[8];
+        acc += rowSum * w[dy + 4];
+    }
+    dst[y * pc.width + x] = acc;
+}

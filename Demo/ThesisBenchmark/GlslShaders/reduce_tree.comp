@@ -1,0 +1,29 @@
+#version 460
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) readonly buffer InBuf { uint dataIn[]; };
+layout(set = 0, binding = 1) writeonly buffer OutBuf { uint dataOut[]; };
+
+layout(push_constant) uniform Push {
+    uint count;
+} pc;
+
+shared uint sdata[256];
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    uint lid = gl_LocalInvocationID.x;
+    sdata[lid] = (gid < pc.count) ? dataIn[gid] : 0u;
+    barrier();
+
+    for (uint s = 128u; s > 0u; s >>= 1u) {
+        if (lid < s) {
+            sdata[lid] += sdata[lid + s];
+        }
+        barrier();
+    }
+
+    if (lid == 0u) {
+        dataOut[gl_WorkGroupID.x] = sdata[0];
+    }
+}
